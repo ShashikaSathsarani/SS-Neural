@@ -9,9 +9,7 @@ import {
   SignalCard,
   StrategiesCard,
   OrderBookCard,
-  WatchlistCard,
   PerformanceSummaryCard,
-  LiveEquityCard,
   TradeOutcomesCard,
 } from "@/components/cards";
 
@@ -43,35 +41,27 @@ function Dashboard() {
             <PriceCard symbol="SOLUSDT" />
           </div>
 
-          {/* Chart + Signal Engine — SAME SIZE (6/6) */}
-          <div className="md:col-span-6 lg:col-span-6">
+          {/* Chart — FULL WIDTH */}
+          <div className="md:col-span-6 lg:col-span-12">
             <CandlestickCard symbol={symbol} onSymbolChange={setSymbol} />
           </div>
-          <div className="md:col-span-6 lg:col-span-6">
-            <SignalCard symbol={symbol} />
-          </div>
 
-          {/* Performance summary — 4 metrics in ONE card */}
+          {/* Performance summary */}
           <div className="lg:col-span-12">
             <PerformanceSummaryCard symbol={symbol} />
           </div>
 
-          {/* Equity curve + live trade outcomes */}
-          <div className="lg:col-span-8 md:col-span-6">
-            <LiveEquityCard symbol={symbol} />
+          {/* Signal Engine + Trade Outcomes + Order Book + Strategies — SAME SIZE (3/3/3/3) */}
+          <div className="md:col-span-3 lg:col-span-3">
+            <SignalCard symbol={symbol} />
           </div>
-          <div className="lg:col-span-4 md:col-span-6">
+          <div className="md:col-span-3 lg:col-span-3">
             <TradeOutcomesCard symbol={symbol} />
           </div>
-
-          {/* Watchlist + order book + strategies */}
-          <div className="lg:col-span-4 md:col-span-6">
-            <WatchlistCard onSelect={setSymbol} />
-          </div>
-          <div className="lg:col-span-4 md:col-span-6">
+          <div className="md:col-span-3 lg:col-span-3">
             <OrderBookCard symbol={symbol} />
           </div>
-          <div className="lg:col-span-4 md:col-span-6">
+          <div className="md:col-span-3 lg:col-span-3">
             <StrategiesCard />
           </div>
         </main>

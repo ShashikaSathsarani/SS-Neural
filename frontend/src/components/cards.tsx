@@ -26,15 +26,8 @@ import {
   YAxis,
 } from "recharts";
 
-import {
-  useDepth,
-  useMany24h,
-  useTicker,
-  useSignals,
-  useOutcomes,
-  useAnalytics,
-  fetchKlines,
-} from "@/lib/api";
+import { useSignals, useOutcomes, useAnalytics, fetchKlines } from "@/lib/api";
+import { useTickerStream, useDepthStream, useManyTickerStream } from "@/lib/ws";
 import { fmtUsd, fmtNum } from "@/lib/utils";
 import type { Ticker24h } from "@/lib/types";
 import { useStrategyParams } from "@/lib/params-store";
@@ -135,7 +128,7 @@ function HeroStat({ label, value }: { label: string; value: string }) {
 
 /* ---------- 2. Price Card ---------- */
 export function PriceCard({ symbol }: { symbol: string }) {
-  const { data } = useTicker(symbol);
+  const data = useTickerStream(symbol);
   const price = data ? parseFloat(data.lastPrice) : null;
   const change = data ? parseFloat(data.priceChangePercent) : null;
   const positive = (change ?? 0) >= 0;
@@ -262,7 +255,7 @@ export function SignalCard({ symbol }: { symbol: string }) {
   const priceDigits = (latest?.entry ?? snap?.price ?? 0) > 100 ? 2 : 4;
 
   return (
-    <div className="card-surface card-in flex flex-col gap-4">
+    <div className="card-surface card-in flex h-full flex-col gap-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">Signal Engine</h3>
         <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -475,7 +468,7 @@ const strategies = [
 ];
 export function StrategiesCard() {
   return (
-    <div className="card-surface card-in flex flex-col gap-3">
+    <div className="card-surface card-in flex h-full flex-col gap-3">
       <h3 className="text-sm font-semibold">Strategies</h3>
       <div className="flex flex-col gap-2">
         {strategies.map((s) => (
@@ -727,7 +720,7 @@ export function BacktestMetricsRow({ symbol }: { symbol: string }) {
 
 /* ---------- 9. Order Book ---------- */
 export function OrderBookCard({ symbol }: { symbol: string }) {
-  const { data: depth } = useDepth(symbol);
+  const depth = useDepthStream(symbol, 20);
   const bids = depth?.bids.slice(0, 5) ?? [];
   const asks = depth?.asks.slice(0, 5) ?? [];
   const spread =
@@ -735,7 +728,7 @@ export function OrderBookCard({ symbol }: { symbol: string }) {
       ? parseFloat(depth.asks[0][0]) - parseFloat(depth.bids[0][0])
       : null;
   return (
-    <div className="card-surface card-in flex flex-col gap-3">
+    <div className="card-surface card-in flex h-full flex-col gap-3">
       <h3 className="text-sm font-semibold">
         {symbol.replace("USDT", "/USDT")} Order Book
       </h3>
@@ -801,7 +794,7 @@ const COIN_COLORS: Record<string, string> = {
   XRPUSDT: "#23292F",
 };
 export function WatchlistCard({ onSelect }: { onSelect: (s: string) => void }) {
-  const { data } = useMany24h(WATCH);
+  const data = useManyTickerStream(WATCH);
   const sorted = (data ?? [])
     .slice()
     .sort(
@@ -885,7 +878,7 @@ export function TradeOutcomesCard({ symbol }: { symbol: string }) {
   const rows = resolved.slice(0, 8);
 
   return (
-    <div className="card-surface card-in flex flex-col gap-3">
+    <div className="card-surface card-in flex h-full flex-col gap-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">Trade Outcomes</h3>
         <Link

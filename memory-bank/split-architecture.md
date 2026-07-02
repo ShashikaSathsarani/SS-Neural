@@ -84,9 +84,13 @@ parsing) keep working the way they did in the TS engine.
 
 ## What changed behaviorally
 - Dropping SSR: entry is `index.html` + `main.tsx`; no `__root.tsx` shell.
-- REST polling intervals kept (~60s klines, 30s ticker, 10s depth) — same
-  "near real-time" caveat as before. WebSocket relay shipped but not yet
-  wired into the chart.
+- **Chart, ticker, and order book are real-time** via the backend WS
+  relay (`/ws`). `frontend/src/lib/ws.ts` exposes `useKlineStream`,
+  `useTickerStream`, `useDepthStream`, `useManyTickerStream`. Each seeds
+  from REST on mount (immediate paint), then switches to WS updates
+  (kline forming candle updates live; ticker ~1/sec; depth every 100ms).
+  Strategy analytics and outcomes still poll REST (60-90s) since they
+  are backtest recomputations, not tick data.
 - The Settings strategy-param store still lives on the frontend
   (`params-store.ts`, localStorage key `ssneural.strategyParams.v1`) and
   is forwarded as query params to the backend, which honours overrides.

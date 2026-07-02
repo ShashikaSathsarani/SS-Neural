@@ -54,11 +54,13 @@ canonical memory bank is at the repo root.
   EMA·RSI·MACD. `ml.py` is an empty plug for a future trained model.
 
 ## Known limitations / honest disclaimers
-- **Not real-time.** All data polls on intervals (klines ~60s, ticker
-  30s, depth 10s, outcomes 60s). The backend WebSocket relay exists
-  (`backend/app/ws/broadcaster.py`) but the frontend chart/ticker/
-  depth hooks still poll — wiring `/ws` into them is the deferred
-  next step.
+- **Chart, ticker, and order book are now real-time** via the backend
+  WebSocket relay. The forming candle updates tick-by-tick from
+  Binance's kline stream; the price cards and order book stream live.
+  See `frontend/src/lib/ws.ts`.
+- **Strategy analytics/outcomes still poll** (60-90s). These are
+  backtest results recomputed by the backend — the trade-off is
+  acceptable since backtests don't change tick-by-tick.
 - **No live trading.** Signed Binance REST not wired; Settings has
   API-key inputs as placeholders only. Paper mode by design.
 - `StrategiesCard` and `RadialActivityCard` are still illustrative

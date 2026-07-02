@@ -13,16 +13,23 @@ import {
   type Time,
   type IPriceLine,
 } from "lightweight-charts";
-import { useKlines, useSignals } from "@/lib/api";
+import { useSignals } from "@/lib/api";
+import { useKlineStream } from "@/lib/ws";
 import { useStrategyParams } from "@/lib/params-store";
 import { ema } from "@/lib/chart-indicators";
 
 const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"] as const;
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"] as const;
 
-export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; onSymbolChange: (s: string) => void }) {
+export function CandlestickCard({
+  symbol,
+  onSymbolChange,
+}: {
+  symbol: string;
+  onSymbolChange: (s: string) => void;
+}) {
   const [interval, setInterval] = useState<string>("1h");
-  const { data, loading } = useKlines(symbol, interval, 60_000, 600);
+  const { klines: data, loading } = useKlineStream(symbol, interval, 600);
   const params = useStrategyParams();
   const signalsResp = useSignals(symbol, interval, params, 600);
   const signals = signalsResp.data?.signals ?? [];
@@ -39,8 +46,15 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
   useEffect(() => {
     if (!containerRef.current) return;
     const chart = createChart(containerRef.current, {
-      layout: { background: { color: "transparent" }, textColor: "#8892A4", fontFamily: "JetBrains Mono" },
-      grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.04)" } },
+      layout: {
+        background: { color: "transparent" },
+        textColor: "#8892A4",
+        fontFamily: "JetBrains Mono",
+      },
+      grid: {
+        vertLines: { color: "rgba(255,255,255,0.04)" },
+        horzLines: { color: "rgba(255,255,255,0.04)" },
+      },
       crosshair: { mode: 1 },
       rightPriceScale: { borderColor: "rgba(255,255,255,0.06)" },
       timeScale: { borderColor: "rgba(255,255,255,0.06)", timeVisible: true },
@@ -55,10 +69,25 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
       wickUpColor: "#22C55E",
       wickDownColor: "#EF4444",
     });
-    const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "", color: "#C9A96E55" });
+    const vol = chart.addSeries(HistogramSeries, {
+      priceFormat: { type: "volume" },
+      priceScaleId: "",
+      color: "#C9A96E55",
+    });
     vol.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-    const emaFast = chart.addSeries(LineSeries, { color: "#E8C99A", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-    const emaSlow = chart.addSeries(LineSeries, { color: "#C9A96E", lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+    const emaFast = chart.addSeries(LineSeries, {
+      color: "#E8C99A",
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    const emaSlow = chart.addSeries(LineSeries, {
+      color: "#C9A96E",
+      lineWidth: 2,
+      lineStyle: LineStyle.Dashed,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
 
     chartRef.current = chart;
     candleRef.current = candle;
@@ -67,7 +96,8 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
     emaSlowRef.current = emaSlow;
 
     const ro = new ResizeObserver(() => {
-      if (containerRef.current) chart.applyOptions({ width: containerRef.current.clientWidth });
+      if (containerRef.current)
+        chart.applyOptions({ width: containerRef.current.clientWidth });
     });
     ro.observe(containerRef.current);
     return () => {
@@ -78,34 +108,55 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
   }, []);
 
   useEffect(() => {
-    if (!data || !candleRef.current || !volRef.current || !emaFastRef.current || !emaSlowRef.current) return;
-    const candles = data.map((k) => ({ time: k.time as Time, open: k.open, high: k.high, low: k.low, close: k.close }));
+    if (
+      !data ||
+      !candleRef.current ||
+      !volRef.current ||
+      !emaFastRef.current ||
+      !emaSlowRef.current
+    )
+      return;
+    const candles = data.map((k) => ({
+      time: k.time as Time,
+      open: k.open,
+      high: k.high,
+      low: k.low,
+      close: k.close,
+    }));
     candleRef.current.setData(candles);
     volRef.current.setData(
       data.map((k) => ({
         time: k.time as Time,
         value: k.volume,
-        color: k.close >= k.open ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)",
+        color:
+          k.close >= k.open ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)",
       })),
     );
     const closes = data.map((k) => k.close);
     const fast = ema(closes, params.emaFast);
     const slow = ema(closes, params.emaSlow);
-    emaFastRef.current.setData(data.map((k, i) => ({ time: k.time as Time, value: fast[i] })).filter((p) => !Number.isNaN(p.value)));
-    emaSlowRef.current.setData(data.map((k, i) => ({ time: k.time as Time, value: slow[i] })).filter((p) => !Number.isNaN(p.value)));
+    emaFastRef.current.setData(
+      data
+        .map((k, i) => ({ time: k.time as Time, value: fast[i] }))
+        .filter((p) => !Number.isNaN(p.value)),
+    );
+    emaSlowRef.current.setData(
+      data
+        .map((k, i) => ({ time: k.time as Time, value: slow[i] }))
+        .filter((p) => !Number.isNaN(p.value)),
+    );
 
-    for (const pl of priceLinesRef.current) candleRef.current?.removePriceLine(pl);
+    for (const pl of priceLinesRef.current)
+      candleRef.current?.removePriceLine(pl);
     priceLinesRef.current = [];
 
-    const markers: SeriesMarker<Time>[] = signals
-      .slice(-40)
-      .map((s) => ({
-        time: s.time as Time,
-        position: s.direction === "BUY" ? "belowBar" : "aboveBar",
-        color: s.direction === "BUY" ? "#22C55E" : "#EF4444",
-        shape: s.direction === "BUY" ? "arrowUp" : "arrowDown",
-        text: `${s.direction} ${s.confidence}%`,
-      }));
+    const markers: SeriesMarker<Time>[] = signals.slice(-40).map((s) => ({
+      time: s.time as Time,
+      position: s.direction === "BUY" ? "belowBar" : "aboveBar",
+      color: s.direction === "BUY" ? "#22C55E" : "#EF4444",
+      shape: s.direction === "BUY" ? "arrowUp" : "arrowDown",
+      text: `${s.direction} ${s.confidence}%`,
+    }));
     if (!markersRef.current) {
       markersRef.current = createSeriesMarkers(candleRef.current, markers);
     } else {
@@ -115,9 +166,30 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
     const latest = signals[signals.length - 1];
     if (latest && candleRef.current) {
       priceLinesRef.current.push(
-        candleRef.current.createPriceLine({ price: latest.entry, color: "#C9A96E", lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: `Entry ${latest.direction}` }),
-        candleRef.current.createPriceLine({ price: latest.target, color: "#22C55E", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP" }),
-        candleRef.current.createPriceLine({ price: latest.stop, color: "#EF4444", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL" }),
+        candleRef.current.createPriceLine({
+          price: latest.entry,
+          color: "#C9A96E",
+          lineWidth: 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `Entry ${latest.direction}`,
+        }),
+        candleRef.current.createPriceLine({
+          price: latest.target,
+          color: "#22C55E",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "TP",
+        }),
+        candleRef.current.createPriceLine({
+          price: latest.stop,
+          color: "#EF4444",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "SL",
+        }),
       );
     }
     chartRef.current?.timeScale().fitContent();
@@ -132,7 +204,9 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
               key={s}
               onClick={() => onSymbolChange(s)}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                symbol === s ? "bg-gold/15 text-gold" : "text-muted-foreground hover:bg-white/5"
+                symbol === s
+                  ? "bg-gold/15 text-gold"
+                  : "text-muted-foreground hover:bg-white/5"
               }`}
             >
               {s.replace("USDT", "/USDT")}
@@ -141,8 +215,21 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="hidden items-center gap-3 text-[10px] uppercase tracking-wider text-muted-foreground sm:flex">
-            <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-gold-light" />EMA{params.emaFast}</span>
-            <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-gold" style={{ backgroundImage: "linear-gradient(90deg,#C9A96E 50%,transparent 50%)", backgroundSize: "6px 1px" }} />EMA{params.emaSlow}</span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-4 bg-gold-light" />
+              EMA{params.emaFast}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                className="h-0.5 w-4 bg-gold"
+                style={{
+                  backgroundImage:
+                    "linear-gradient(90deg,#C9A96E 50%,transparent 50%)",
+                  backgroundSize: "6px 1px",
+                }}
+              />
+              EMA{params.emaSlow}
+            </span>
           </div>
           <div className="flex items-center gap-1 rounded-lg border bg-background/40 p-1">
             {INTERVALS.map((iv) => (
@@ -150,7 +237,9 @@ export function CandlestickCard({ symbol, onSymbolChange }: { symbol: string; on
                 key={iv}
                 onClick={() => setInterval(iv)}
                 className={`rounded-md px-2 py-1 text-xs font-medium transition ${
-                  interval === iv ? "bg-gold text-primary-foreground" : "text-muted-foreground hover:text-white"
+                  interval === iv
+                    ? "bg-gold text-primary-foreground"
+                    : "text-muted-foreground hover:text-white"
                 }`}
               >
                 {iv}
