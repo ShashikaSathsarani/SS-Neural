@@ -116,6 +116,20 @@ export const fetchAnalytics = (
     `/api/analytics${qsWithStrategy({ symbols: symbols.join(","), interval, limit }, params)}`,
   );
 
+export interface ConverterRates {
+  base: string;
+  fiats: Record<string, number>;
+  cryptos: Record<string, number>;
+  updatedAt: number;
+}
+export const fetchConverterRates = () =>
+  getJSON<ConverterRates>(`/api/converter/rates`);
+
+export function useConverterRates(intervalMs = 60_000) {
+  // Refetch when the page mounts (FX drifts slowly; 60s is plenty).
+  return usePoll(() => fetchConverterRates(), [], intervalMs);
+}
+
 export interface OutcomesResponse {
   trades: BacktestTrade[];
   resolved: BacktestTrade[];

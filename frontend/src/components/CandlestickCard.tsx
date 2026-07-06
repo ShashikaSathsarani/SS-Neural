@@ -42,6 +42,9 @@ export function CandlestickCard({
   const emaSlowRef = useRef<ISeriesApi<"Line"> | null>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
+  const lastFittedRef = useRef<{ symbol: string; interval: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -56,8 +59,22 @@ export function CandlestickCard({
         horzLines: { color: "rgba(255,255,255,0.04)" },
       },
       crosshair: { mode: 1 },
+      handleScroll: {
+        vertTouchDrag: true,
+        horzTouchDrag: true,
+        pressedMouseMove: true,
+      },
+      handleScale: {
+        axisPressedMouseMove: true,
+        pinch: true,
+        mouseWheel: true,
+      },
       rightPriceScale: { borderColor: "rgba(255,255,255,0.06)" },
-      timeScale: { borderColor: "rgba(255,255,255,0.06)", timeVisible: true },
+      timeScale: {
+        borderColor: "rgba(255,255,255,0.06)",
+        timeVisible: true,
+        secondsVisible: false,
+      },
       width: containerRef.current.clientWidth,
       height: 380,
     });
@@ -192,8 +209,18 @@ export function CandlestickCard({
         }),
       );
     }
-    chartRef.current?.timeScale().fitContent();
-  }, [data, signals, params.emaFast, params.emaSlow]);
+
+    // Only fit content when symbol or interval has changed
+    const shouldFit =
+      !lastFittedRef.current ||
+      lastFittedRef.current.symbol !== symbol ||
+      lastFittedRef.current.interval !== interval;
+
+    if (shouldFit && data.length > 0) {
+      chartRef.current?.timeScale().fitContent();
+      lastFittedRef.current = { symbol, interval };
+    }
+  }, [data, signals, params.emaFast, params.emaSlow, symbol, interval]);
 
   return (
     <div className="card-surface card-in flex flex-col gap-4">
@@ -251,7 +278,7 @@ export function CandlestickCard({
       <div className="relative">
         <div ref={containerRef} className="w-full" style={{ height: 380 }} />
         {loading && (
-          <div className="absolute inset-0 grid place-items-center rounded-xl bg-card/60 text-sm text-muted-foreground">
+          <div className="pointer-events-none absolute inset-0 grid place-items-center rounded-xl bg-card/60 text-sm text-muted-foreground">
             Loading candles…
           </div>
         )}

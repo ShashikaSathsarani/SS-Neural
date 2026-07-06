@@ -3,6 +3,7 @@
 Wires up CORS (Vite dev/preview origins), REST routers and the WebSocket relay,
 and tears down the shared Binance HTTP client + upstream sockets on shutdown.
 """
+
 from __future__ import annotations
 
 import logging
@@ -11,10 +12,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import analytics, market, outcomes, signals
+from .api import analytics, converter, market, outcomes, signals
 from .config import settings
 from .services.binance import binance
-from .ws.broadcaster import hub, router as ws_router
+from .ws.broadcaster import hub
+from .ws.broadcaster import router as ws_router
 
 logging.basicConfig(level=logging.INFO)
 
@@ -44,6 +46,7 @@ app.include_router(market.router)
 app.include_router(signals.router)
 app.include_router(analytics.router)
 app.include_router(outcomes.router)
+app.include_router(converter.router)
 app.include_router(ws_router)
 
 

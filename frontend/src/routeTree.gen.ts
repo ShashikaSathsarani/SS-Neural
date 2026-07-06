@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SignalsRouteImport } from './routes/signals'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
+import { Route as ConverterRouteImport } from './routes/converter'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as IndexRouteImport } from './routes/index'
 
@@ -30,6 +31,11 @@ const PortfolioRoute = PortfolioRouteImport.update({
   path: '/portfolio',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConverterRoute = ConverterRouteImport.update({
+  id: '/converter',
+  path: '/converter',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
@@ -44,6 +50,7 @@ const IndexRoute = IndexRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/converter': typeof ConverterRoute
   '/portfolio': typeof PortfolioRoute
   '/settings': typeof SettingsRoute
   '/signals': typeof SignalsRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/converter': typeof ConverterRoute
   '/portfolio': typeof PortfolioRoute
   '/settings': typeof SettingsRoute
   '/signals': typeof SignalsRoute
@@ -59,21 +67,32 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/converter': typeof ConverterRoute
   '/portfolio': typeof PortfolioRoute
   '/settings': typeof SettingsRoute
   '/signals': typeof SignalsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/analytics' | '/portfolio' | '/settings' | '/signals'
+  fullPaths:
+    '/' | '/analytics' | '/converter' | '/portfolio' | '/settings' | '/signals'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/analytics' | '/portfolio' | '/settings' | '/signals'
-  id: '__root__' | '/' | '/analytics' | '/portfolio' | '/settings' | '/signals'
+  to:
+    '/' | '/analytics' | '/converter' | '/portfolio' | '/settings' | '/signals'
+  id:
+    | '__root__'
+    | '/'
+    | '/analytics'
+    | '/converter'
+    | '/portfolio'
+    | '/settings'
+    | '/signals'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
+  ConverterRoute: typeof ConverterRoute
   PortfolioRoute: typeof PortfolioRoute
   SettingsRoute: typeof SettingsRoute
   SignalsRoute: typeof SignalsRoute
@@ -102,6 +121,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortfolioRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/converter': {
+      id: '/converter'
+      path: '/converter'
+      fullPath: '/converter'
+      preLoaderRoute: typeof ConverterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/analytics': {
       id: '/analytics'
       path: '/analytics'
@@ -122,6 +148,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
+  ConverterRoute: ConverterRoute,
   PortfolioRoute: PortfolioRoute,
   SettingsRoute: SettingsRoute,
   SignalsRoute: SignalsRoute,

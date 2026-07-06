@@ -5,6 +5,11 @@
 
 ## Session log
 
+### 2026-07-05 (fix chart dragging)
+- Fixed lightweight-charts zoom/pan dragging issue by preventing `fitContent()` from firing on every forming candle websocket tick or data poll.
+- Introduced `lastFittedRef` tracking state to ensure `fitContent()` is only executed when switching symbol or interval.
+- Verified TypeScript compilation and Vite build succeeded.
+
 ### 2026-07-02 (finalization pass)
 - **Deleted `bot-strat-central/`** (legacy TanStack Start SSR app, 365 MB).
   All functionality has been split into `frontend/` + `backend/`; the

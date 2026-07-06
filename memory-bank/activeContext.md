@@ -3,6 +3,9 @@
 > What's currently true and what's the next move. Update after every
 > session so the next agent knows where to pick up.
 
+## Recent Changes
+- **2026-07-05 (fix chart dragging)**: Fixed lightweight-charts zoom/pan dragging issue. Prevents `fitContent()` from firing on every forming candle websocket tick or data poll; it now only executes when switching symbol or interval.
+
 ## Current state
 **SS Neural** is a separated-architecture AI trading dashboard:
 - **`backend/`** — FastAPI + pandas/numpy. Owns the strategy engine,
