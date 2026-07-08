@@ -130,6 +130,25 @@ export function useConverterRates(intervalMs = 60_000) {
   return usePoll(() => fetchConverterRates(), [], intervalMs);
 }
 
+export interface TradesResponse {
+  open: BacktestTrade[];
+  closed: BacktestTrade[];
+  all: BacktestTrade[];
+  totalCount: number;
+  openCount: number;
+  closedCount: number;
+}
+export const fetchTrades = (symbol?: string, limit = 500) =>
+  getJSON<TradesResponse>(`/api/trades${qs({ symbol, limit })}`);
+
+export function useTrades(symbol?: string, intervalMs = 60_000, limit = 500) {
+  return usePoll(
+    () => fetchTrades(symbol, limit),
+    [symbol ?? "all", limit],
+    intervalMs,
+  );
+}
+
 export interface OutcomesResponse {
   trades: BacktestTrade[];
   resolved: BacktestTrade[];

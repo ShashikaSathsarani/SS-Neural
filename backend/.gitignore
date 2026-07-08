@@ -19,6 +19,9 @@ dist/
 *.egg-info/
 *.egg
 
+# Trade database (persistent paper-trading state)
+data/
+
 # Editor / OS
 .idea/
 .vscode/

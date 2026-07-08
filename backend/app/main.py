@@ -12,9 +12,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import analytics, converter, market, outcomes, signals
+from .api import analytics, converter, market, outcomes, signals, trades
 from .config import settings
 from .services.binance import binance
+from .services.trade_manager import start_trade_manager, stop_trade_manager
 from .ws.broadcaster import hub
 from .ws.broadcaster import router as ws_router
 
@@ -23,9 +24,12 @@ logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Start the paper-trading background bot
+    start_trade_manager()
     try:
         yield
     finally:
+        await stop_trade_manager()
         await binance.close()
         for up in list(hub.upstreams.values()):
             await up.stop()
@@ -47,6 +51,7 @@ app.include_router(signals.router)
 app.include_router(analytics.router)
 app.include_router(outcomes.router)
 app.include_router(converter.router)
+app.include_router(trades.router)
 app.include_router(ws_router)
 
 

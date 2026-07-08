@@ -26,7 +26,13 @@ import {
   YAxis,
 } from "recharts";
 
-import { useSignals, useOutcomes, useAnalytics, fetchKlines } from "@/lib/api";
+import {
+  useSignals,
+  useOutcomes,
+  useAnalytics,
+  useTrades,
+  fetchKlines,
+} from "@/lib/api";
 import { useTickerStream, useDepthStream, useManyTickerStream } from "@/lib/ws";
 import { fmtUsd, fmtNum } from "@/lib/utils";
 import type { Ticker24h } from "@/lib/types";
@@ -80,27 +86,39 @@ export function WelcomeCard({ symbol }: { symbol: string }) {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <nav className="flex items-center gap-2">
             <Link
               to="/signals"
-              className="group inline-flex items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-gold-light"
+              className="group inline-flex items-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-gold-light whitespace-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5" /> View Live Signals
+              <Sparkles className="h-3.5 w-3.5" /> Live Signals
               <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
             </Link>
             <Link
               to="/analytics"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 text-xs font-semibold text-white transition hover:border-gold/30 hover:bg-white/[0.05]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.02] px-4 py-2 text-xs font-semibold text-white transition hover:border-gold/30 hover:bg-white/[0.05] whitespace-nowrap"
             >
-              <TrendingUp className="h-3.5 w-3.5 text-gold" /> Full Analytics
+              <TrendingUp className="h-3.5 w-3.5 text-gold" /> Analytics
+            </Link>
+            <Link
+              to="/converter"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.02] px-4 py-2 text-xs font-semibold text-white transition hover:border-gold/30 hover:bg-white/[0.05] whitespace-nowrap"
+            >
+              Converter
+            </Link>
+            <Link
+              to="/portfolio"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.02] px-4 py-2 text-xs font-semibold text-white transition hover:border-gold/30 hover:bg-white/[0.05] whitespace-nowrap"
+            >
+              Portfolio
             </Link>
             <Link
               to="/settings"
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-muted-foreground transition hover:text-gold"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition hover:text-gold whitespace-nowrap"
             >
               Tune strategy
             </Link>
-          </div>
+          </nav>
         </div>
 
         <div className="grid w-full grid-cols-3 gap-2.5 lg:w-auto lg:grid-cols-1 lg:gap-1.5 lg:pl-6 lg:border-l lg:border-white/5">
@@ -312,8 +330,22 @@ export function SignalCard({ symbol }: { symbol: string }) {
                   />
                   <Metric label="R:R" value={`${rrRatio}:1`} tone="profit" />
                 </div>
-                <div className="mt-3 text-[10px] text-muted-foreground font-mono-data">
-                  Signal {new Date(latest.time * 1000).toLocaleString()}
+                <div className="mt-3 flex flex-col gap-1 rounded-lg bg-white/[0.03] px-3 py-2">
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground">
+                    <span>Entry Date &amp; Time</span>
+                    <span className="text-gold">Live</span>
+                  </div>
+                  <div className="font-mono-data text-xs font-semibold text-white">
+                    {new Date(latest.time * 1000).toLocaleString(undefined, {
+                      year: "numeric",
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                      hour12: false,
+                    })}
+                  </div>
                 </div>
               </>
             ) : (
@@ -871,11 +903,16 @@ function WatchRow({
   );
 }
 
-/* ---------- Live trade outcomes (TP/SL feed + toasts via useOutcomes) ---------- */
+/* ---------- Live trade outcomes (persistent store + TP/SL toasts) ---------- */
 export function TradeOutcomesCard({ symbol }: { symbol: string }) {
+  // The toast hook still watches the rolling backtest for live transitions.
   const params = useStrategyParams();
-  const { resolved, open, loading } = useOutcomes(symbol, "1h", params, 600);
-  const rows = resolved.slice(0, 8);
+  useOutcomes(symbol, "1h", params, 600);
+
+  // The persistent store is the source of truth for the trade feed — it never loses closed trades.
+  const { data, loading } = useTrades(symbol, 60_000, 500);
+  const closed = (data?.closed ?? []).slice(0, 8);
+  const open = data?.open ?? [];
 
   return (
     <div className="card-surface card-in flex h-full flex-col gap-3">
@@ -904,7 +941,7 @@ export function TradeOutcomesCard({ symbol }: { symbol: string }) {
             Wins
           </div>
           <div className="font-mono-data text-sm font-semibold text-profit">
-            {resolved.filter((t) => t.status === "TARGET").length}
+            {closed.filter((t) => t.status === "TARGET").length}
           </div>
         </div>
         <div className="rounded-lg bg-loss/10 p-2">
@@ -912,58 +949,71 @@ export function TradeOutcomesCard({ symbol }: { symbol: string }) {
             Losses
           </div>
           <div className="font-mono-data text-sm font-semibold text-loss">
-            {resolved.filter((t) => t.status === "STOP").length}
+            {closed.filter((t) => t.status === "STOP").length}
           </div>
         </div>
       </div>
 
-      {loading && rows.length === 0 && (
+      {loading && closed.length === 0 && (
         <div className="py-6 text-center text-xs text-muted-foreground">
           Tracking trades…
         </div>
       )}
-      {!loading && rows.length === 0 && (
+      {!loading && closed.length === 0 && (
         <div className="py-6 text-center text-xs text-muted-foreground">
           No resolved trades for {symbol.replace("USDT", "/USDT")} yet.
         </div>
       )}
 
       <div className="flex flex-col gap-1">
-        {rows.map((t, i) => {
+        {closed.map((t, i) => {
           const win = t.status === "TARGET";
           const Icon = win ? CheckCircle2 : XCircle;
           const tone = win ? "text-profit" : "text-loss";
           const r = t.rMultiple;
           const digits = t.exitPrice > 100 ? 2 : 4;
           return (
-            <div
-              key={i}
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-white/5"
-            >
-              <Icon className={`h-4 w-4 shrink-0 ${tone}`} />
-              <span className="font-mono-data text-muted-foreground">
-                {new Date(t.exitTime * 1000).toLocaleDateString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-              <span className="flex-1 truncate">
-                {t.signal.symbol.replace("USDT", "/USDT")}
-              </span>
-              <span
-                className={
-                  t.signal.direction === "BUY" ? "text-profit" : "text-loss"
-                }
-              >
-                {t.signal.direction}
-              </span>
-              <span className="font-mono-data text-muted-foreground">
-                {fmtNum(t.exitPrice, digits)}
-              </span>
-              <span className={`font-mono-data font-semibold ${tone}`}>
-                {r >= 0 ? "+" : ""}
-                {r.toFixed(2)}R
-              </span>
+            <div key={i} className="rounded-lg px-2 py-1.5 hover:bg-white/5">
+              <div className="flex items-center gap-2 text-xs">
+                <Icon className={`h-4 w-4 shrink-0 ${tone}`} />
+                <span
+                  className={
+                    t.signal.direction === "BUY" ? "text-profit" : "text-loss"
+                  }
+                >
+                  {t.signal.direction}
+                </span>
+                <span className="flex-1 truncate font-mono-data text-muted-foreground">
+                  {fmtNum(t.exitPrice, digits)}
+                </span>
+                <span className={`font-mono-data font-semibold ${tone}`}>
+                  {r >= 0 ? "+" : ""}
+                  {r.toFixed(2)}R
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between pl-6 text-[10px] text-muted-foreground font-mono-data">
+                <span>
+                  Entry{" "}
+                  {new Date(t.signal.time * 1000).toLocaleDateString(
+                    undefined,
+                    {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    },
+                  )}
+                </span>
+                <span>
+                  Exit{" "}
+                  {new Date(t.exitTime * 1000).toLocaleDateString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </div>
             </div>
           );
         })}
@@ -974,41 +1024,38 @@ export function TradeOutcomesCard({ symbol }: { symbol: string }) {
           <div className="mb-1 flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
             <Clock className="h-3 w-3" /> Open positions
           </div>
-          {open
-            .slice(-3)
-            .reverse()
-            .map((t, i) => {
-              const digits = t.exitPrice > 100 ? 2 : 4;
-              return (
-                <div
-                  key={i}
-                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-white/5"
-                >
-                  <span className="font-mono-data text-muted-foreground">
-                    {new Date(t.exitTime * 1000).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </span>
-                  <span className="flex-1 truncate">
-                    {t.signal.symbol.replace("USDT", "/USDT")}
-                  </span>
+          {open.slice(0, 3).map((t, i) => {
+            const digits = t.exitPrice > 100 ? 2 : 4;
+            return (
+              <div key={i} className="rounded-lg px-2 py-1.5 hover:bg-white/5">
+                <div className="flex items-center gap-2 text-xs">
                   <span
-                    className={
-                      t.signal.direction === "BUY" ? "text-profit" : "text-loss"
-                    }
+                    className={`font-semibold ${t.signal.direction === "BUY" ? "text-profit" : "text-loss"}`}
                   >
                     {t.signal.direction}
                   </span>
-                  <span className="font-mono-data text-muted-foreground">
+                  <span className="flex-1 truncate font-mono-data text-muted-foreground">
                     @ {fmtNum(t.exitPrice, digits)}
                   </span>
                   <span className="rounded bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold">
                     TP {fmtNum(t.signal.target, digits)}
                   </span>
                 </div>
-              );
-            })}
+                <div className="mt-1 pl-6 text-[10px] text-muted-foreground font-mono-data">
+                  Opened{" "}
+                  {new Date(t.signal.time * 1000).toLocaleDateString(
+                    undefined,
+                    {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    },
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
