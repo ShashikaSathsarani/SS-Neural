@@ -1,0 +1,77 @@
+{
+  "config": {
+    "model_dir": "AI_Trading_Bot\\ML_Model\\models\\outcome_label_h1\\model_1784450480",
+    "holdout_days": 60,
+    "use_calibration": false,
+    "calibration_days": 30,
+    "calibration_method": "isotonic",
+    "confidence_threshold": 0.45,
+    "min_pred_return": 0.0,
+    "stop_multiplier": 1.0,
+    "fee_rate_per_side": 0.0004,
+    "slippage_rate_per_side": 0.0002,
+    "round_trip_cost": 0.0012000000000000001,
+    "entry_mode": "close",
+    "intrabar_policy": "pessimistic",
+    "active_features": [
+      "return_5_normalized",
+      "return_30_normalized",
+      "rsi_14",
+      "adx",
+      "atr_normalized",
+      "bb_position",
+      "dist_from_ema200",
+      "dist_from_high_20",
+      "dist_from_low_20",
+      "volume_ratio",
+      "price_vs_vwap",
+      "candle_body_ratio",
+      "cvd_normalized",
+      "hour_sin",
+      "hour_cos"
+    ]
+  },
+  "counts": {
+    "holdout_rows": 1440,
+    "trades_taken": 110,
+    "skipped": {
+      "steady": 582,
+      "low_conf": 678,
+      "low_pred_return": 0,
+      "contradictory_target": 70
+    }
+  },
+  "performance": {
+    "total_pnl_compounded": -0.3072403294996918,
+    "win_rate": 0.11818181818181818,
+    "avg_win": 0.0008695379592660577,
+    "avg_loss": -0.0038822562851096344,
+    "avg_trade_return": -0.0033206806016834157,
+    "max_drawdown": -0.3072403294996918,
+    "sharpe_like_trade": -7.533561987557724,
+    "sharpe_like_hourly": -15.29145862943152
+  },
+  "confidence_bucket_performance": [
+    {
+      "bucket": "0.4-0.5",
+      "trades": 74,
+      "win_rate": 0.10810810810810811,
+      "avg_net_return": -0.0031102579639369996,
+      "total_net_return": -0.23015908933133797
+    },
+    {
+      "bucket": "0.5-0.6",
+      "trades": 35,
+      "win_rate": 0.14285714285714285,
+      "avg_net_return": -0.0038513794107385836,
+      "total_net_return": -0.13479827937585043
+    },
+    {
+      "bucket": "0.6-0.7",
+      "trades": 1,
+      "win_rate": 0.0,
+      "avg_net_return": -0.00031749747798733247,
+      "total_net_return": -0.00031749747798733247
+    }
+  ]
+}

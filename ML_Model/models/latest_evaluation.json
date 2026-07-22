@@ -1,0 +1,53 @@
+{
+  "model_dir": "AI_Trading_Bot\\ML_Model\\models\\model_1784444281",
+  "input": "AI_Trading_Bot\\ML_Model\\data\\processed\\btcusdt_1h_features_cleaned_labeled_dense.csv",
+  "holdout_days": 60,
+  "label_mode": "cost_aware",
+  "k": 0.24,
+  "fixed_threshold": 0.003,
+  "label_round_trip_cost": 0.0012,
+  "label_min_edge": 0.0003,
+  "trainval_rows": 24809,
+  "holdout_rows": 1440,
+  "labels": [
+    "DOWN",
+    "STEADY",
+    "UP"
+  ],
+  "feature_columns": [
+    "return_5_normalized",
+    "return_30_normalized",
+    "rsi_14",
+    "adx",
+    "atr_normalized",
+    "bb_position",
+    "dist_from_ema200",
+    "dist_from_high_20",
+    "dist_from_low_20",
+    "volume_ratio",
+    "price_vs_vwap",
+    "candle_body_ratio",
+    "cvd_normalized",
+    "hour_sin",
+    "hour_cos"
+  ],
+  "accuracy": 0.5229166666666667,
+  "f1_macro": 0.41152195071363734,
+  "confusion_matrix": [
+    [
+      70,
+      105,
+      91
+    ],
+    [
+      134,
+      595,
+      221
+    ],
+    [
+      73,
+      63,
+      88
+    ]
+  ]
+}

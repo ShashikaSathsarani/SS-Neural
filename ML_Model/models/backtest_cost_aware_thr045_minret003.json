@@ -1,0 +1,62 @@
+{
+  "config": {
+    "model_dir": "AI_Trading_Bot\\ML_Model\\models\\model_1784444281",
+    "holdout_days": 60,
+    "use_calibration": false,
+    "calibration_days": 30,
+    "calibration_method": "isotonic",
+    "confidence_threshold": 0.45,
+    "min_pred_return": 0.003,
+    "stop_multiplier": 1.0,
+    "fee_rate_per_side": 0.0004,
+    "slippage_rate_per_side": 0.0002,
+    "round_trip_cost": 0.0012000000000000001,
+    "intrabar_policy": "pessimistic",
+    "active_features": [
+      "return_5_normalized",
+      "return_30_normalized",
+      "rsi_14",
+      "adx",
+      "atr_normalized",
+      "bb_position",
+      "dist_from_ema200",
+      "dist_from_high_20",
+      "dist_from_low_20",
+      "volume_ratio",
+      "price_vs_vwap",
+      "candle_body_ratio",
+      "cvd_normalized",
+      "hour_sin",
+      "hour_cos"
+    ]
+  },
+  "counts": {
+    "holdout_rows": 1440,
+    "trades_taken": 1,
+    "skipped": {
+      "steady": 763,
+      "low_conf": 454,
+      "low_pred_return": 222,
+      "contradictory_target": 0
+    }
+  },
+  "performance": {
+    "total_pnl_compounded": 0.0020939712449159487,
+    "win_rate": 1.0,
+    "avg_win": 0.002093971244915861,
+    "avg_loss": 0.0,
+    "avg_trade_return": 0.002093971244915861,
+    "max_drawdown": 0.0,
+    "sharpe_like_trade": null,
+    "sharpe_like_hourly": 2.4672982807344868
+  },
+  "confidence_bucket_performance": [
+    {
+      "bucket": "0.6-0.7",
+      "trades": 1,
+      "win_rate": 1.0,
+      "avg_net_return": 0.002093971244915861,
+      "total_net_return": 0.002093971244915861
+    }
+  ]
+}

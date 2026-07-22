@@ -5,6 +5,27 @@
 
 ## Session log
 
+### 2026-07-19 (ML restart, audit, and outcome-label pivot)
+- Reset ML artifacts and retrained from scratch on rebuilt datasets.
+- Added strict validation scripts and completed 200-random-row feature/label audit.
+  - Result: 0 mismatches on features and labels (only floating-point noise).
+- Added cost-aware labeling support and horizon support (`horizon_bars`) across ML pipeline.
+- Tested 1h/3h/6h horizon variants under walk-forward and untouched holdout.
+- Added binary direction workflow and binary walk-forward validation script.
+  - Binary walk-forward report generated with 22 folds.
+- Added backtest `entry_mode` and re-ran close vs next-open execution check.
+  - Real differences exist but impact on final PnL is tiny in this setup.
+- Added backtest `min_pred_return` gate (confidence + return magnitude filter).
+  - Improves selectivity but can reduce trade count heavily.
+- Implemented outcome-target/stop label redesign:
+  - New dataset builder for trade-outcome-aligned labels.
+  - Patched train/evaluate flow with `--respect-existing-labels` to prevent relabel overwrite.
+  - Trained and backtested outcome-label model end-to-end.
+- Net state:
+  - Engineering integrity checks passed.
+  - Strategy still negative in realistic holdout backtests.
+  - Primary bottleneck appears to be tradable edge, not data-processing correctness.
+
 ### 2026-07-05 (fix chart dragging)
 - Fixed lightweight-charts zoom/pan dragging issue by preventing `fitContent()` from firing on every forming candle websocket tick or data poll.
 - Introduced `lastFittedRef` tracking state to ensure `fitContent()` is only executed when switching symbol or interval.

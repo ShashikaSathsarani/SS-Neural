@@ -1,0 +1,30 @@
+{
+  "train_rows": 24609,
+  "total_rows": 26049,
+  "fold_count": 22,
+  "label_mode": "cost_aware",
+  "k": 0.24,
+  "fixed_threshold": 0.003,
+  "label_round_trip_cost": 0.0012,
+  "label_min_edge": 0.0003,
+  "class_weight_strength": 1.0,
+  "active_features": [
+    "return_5_normalized",
+    "return_30_normalized",
+    "rsi_14",
+    "adx",
+    "atr_normalized",
+    "bb_position",
+    "dist_from_ema200",
+    "dist_from_high_20",
+    "dist_from_low_20",
+    "volume_ratio",
+    "price_vs_vwap",
+    "candle_body_ratio",
+    "cvd_normalized",
+    "hour_sin",
+    "hour_cos"
+  ],
+  "dropped_features": [],
+  "hgb_params": {}
+}

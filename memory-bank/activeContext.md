@@ -55,6 +55,10 @@ canonical memory bank is at the repo root.
   `SignalStatus` distinguishes `OPEN`/`TARGET`/`STOP`/`TIMEOUT`.
 - No fake "XGBoost" copy — strategy is honestly described as rule-based
   EMA·RSI·MACD. `ml.py` is an empty plug for a future trained model.
+- ML roadmap is now defined: closed-candle-only hourly features,
+  UP / STEADY / DOWN labels from the next hour, a return regressor for
+  target close estimation, and periodic retraining from accumulated
+  labelled rows.
 
 ## Known limitations / honest disclaimers
 - **Chart, ticker, and order book are now real-time** via the backend
@@ -87,7 +91,8 @@ Pick one of:
    (complements the in-app toasts).
 3. Live execution scaffold (signed Binance REST, HMAC SHA256,
    order-manager, wire the Settings "Auto-execute" toggle).
-4. Replace `services/ml.py` placeholder with an actual trained model
-   — `predict()` is the plug point (requires labelled outcome data).
+4. Build the ML data/training pipeline: raw Binance fetch, cleaning,
+   15-feature generation, next-hour labels, time-based split, and model
+   persistence before wiring `services/ml.py`.
 
 Ask the user before proceeding — they have not chosen.
