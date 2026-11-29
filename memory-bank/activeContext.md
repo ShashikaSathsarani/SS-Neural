@@ -1,98 +1,76 @@
 # Active Context — SS Neural
 
-> What's currently true and what's the next move. Update after every
-> session so the next agent knows where to pick up.
+> Current system state and the next useful work. Update after meaningful
+> implementation changes.
 
-## Recent Changes
-- **2026-07-05 (fix chart dragging)**: Fixed lightweight-charts zoom/pan dragging issue. Prevents `fitContent()` from firing on every forming candle websocket tick or data poll; it now only executes when switching symbol or interval.
+## Current architecture
 
-## Current state
-**SS Neural** is a separated-architecture AI trading dashboard:
-- **`backend/`** — FastAPI + pandas/numpy. Owns the strategy engine,
-  Binance REST + WebSocket relay, analytics aggregation, and an `ml.py`
-  plug point for a future trained model.
-- **`frontend/`** — React 19 + Vite SPA. Calls the backend over REST
-  (polling) and is wired for `/ws` (relay shipped, not yet used by the
-  chart). TanStack Router in SPA mode, Tailwind v4, Recharts,
-  lightweight-charts (TradingView).
-- **`memory-bank/`** — repo-root project context.
-- **`README.md`** — explains both halves + strategy + run steps.
+- `frontend/`: React 19 + Vite dashboard with Home, Signals, Analytics,
+  Converter, Portfolio and Settings routes.
+- `backend/`: FastAPI app on port 8000, owning market-data access, the
+  rule-based strategy, analytics, persistent paper trades and the ML proxy.
+- `ML_Model/api/`: standalone TensorFlow/Keras LSTM FastAPI service, normally
+  on port 8001. TensorFlow stays out of the main backend environment.
+- `memory-bank/`: canonical project documentation.
 
-The legacy `bot-strat-central/` (TanStack Start SSR) has been **deleted**.
-A stale copy of `memory-bank/` that lived inside it is gone with it; the
-canonical memory bank is at the repo root.
+## Current functionality
 
-## What works end-to-end
-- Live Binance candles, 24h tickers, order book depth (REST polling).
-- Strategy engine (`backend/app/services/strategy.py`) — EMA(12/26) +
-  RSI(14) + MACD + ATR, fixed 2:1 R:R, 2% risk/trade.
-- Candle chart with EMA overlays, signal markers, entry/TP/SL price
-  lines (TradingView `lightweight-charts` v5 API).
-- Signal card, signals history page (multi-symbol), portfolio with
-  backtest + equity curve, settings with live strategy-param tuning.
-- Live TP/SL notifications via sonner toasts (`useOutcomes` polling).
-- `/analytics` page: win rate, profit factor, expectancy, streaks,
-  outcome donut, R-multiple histogram, confidence calibration,
-  per-symbol table, full trade ledger.
-- Sidebar nav: Home, Signals, Analytics, Portfolio, Settings.
-- Logo mounted in the sidebar only (removed from header/hero on user
-  request). Sidebar is `sticky top-0`.
-- Palette pinned to the exact brief hex codes.
-- Strategy params stored on the frontend (localStorage
-  `ssneural.strategyParams.v1`) and forwarded as query params; backend
-  honours overrides via `params_from_query()`.
+- Binance market data via REST and the backend WebSocket relay. Chart, ticker
+  and depth hooks use the relay for live updates; analytics/outcomes continue
+  to use polling.
+- EMA/RSI/MACD rule-based signals with ATR risk levels, configurable strategy
+  parameters, backtests and performance analytics.
+- Background paper-trade manager monitors BTCUSDT, ETHUSDT, SOLUSDT and
+  BNBUSDT on 1h candles. SQLite retains trade history for `/api/trades`.
+- `/signals` includes a BTCUSDT 1h LSTM prediction card. The standalone
+  predictor is proxied through `/api/ml/*`, and predictions are cached per UTC
+  hour by the backend.
+- `/converter` converts between supported fiat currencies and crypto using
+  external FX rates and Binance spot prices.
+- No live order placement. The LSTM does not influence the rule-based strategy
+  or paper-trade manager.
 
-## Important recent decisions
-- **Architecture split**: TanStack Start SSR → separate Python backend
-  + React SPA frontend. Frontend and backend communicate only over the
-  documented REST + WS contract.
-- **Rename**: AlphaBot → SS Neural everywhere (titles, OG meta,
-  localStorage key, avatar initials "SS").
-- **Logo policy**: `frontend/public/ss-neural-logo.jpg` is used **only
-  in the sidebar**. Header uses a text wordmark; hero has no logo. Do
-  not re-add the logo to header/hero without explicit user request.
-- **Backtest honesty**: open trades are not sold into the equity curve.
-  `SignalStatus` distinguishes `OPEN`/`TARGET`/`STOP`/`TIMEOUT`.
-- No fake "XGBoost" copy — strategy is honestly described as rule-based
-  EMA·RSI·MACD. `ml.py` is an empty plug for a future trained model.
-- ML roadmap is now defined: closed-candle-only hourly features,
-  UP / STEADY / DOWN labels from the next hour, a return regressor for
-  target close estimation, and periodic retraining from accumulated
-  labelled rows.
+## AI model status
 
-## Known limitations / honest disclaimers
-- **Chart, ticker, and order book are now real-time** via the backend
-  WebSocket relay. The forming candle updates tick-by-tick from
-  Binance's kline stream; the price cards and order book stream live.
-  See `frontend/src/lib/ws.ts`.
-- **Strategy analytics/outcomes still poll** (60-90s). These are
-  backtest results recomputed by the backend — the trade-off is
-  acceptable since backtests don't change tick-by-tick.
-- **No live trading.** Signed Binance REST not wired; Settings has
-  API-key inputs as placeholders only. Paper mode by design.
-- `StrategiesCard` and `RadialActivityCard` are still illustrative
-  aggregates, not per-strategy backtest outputs.
-- Single strategy only; no multi-symbol portfolio simulator across
-  the backtest equity (per-symbol is shown separately on `/analytics`).
+The current production integration is a binary LSTM direction classifier,
+not the earlier proposed dual XGBoost direction/return model. It uses 48 closed
+hourly steps with 35 features, outputs up/down probabilities and a
+confidence-filtered `UP`/`DOWN`/`NO_SIGNAL`, and is limited to BTCUSDT 1h.
+Current model metadata records about 52.98% validation balanced accuracy; the
+0.55 confidence threshold is provisional. The prediction is research-only,
+not a validated trading edge.
 
-## Validation snapshot (this session)
-- Frontend: `npx tsc --noEmit` clean; `npx vite build` → built (~979 kB
-  JS / 33 kB CSS bundle).
-- Backend: 12 pytest tests pass; `from app.main import app` imports
-  cleanly; OpenAPI lists all 7 REST endpoints + `/ws`.
-- Live maths parity with the original TS engine verified on synthetic +
-  live BTC/1h data.
+Start the backend and LSTM service separately. The backend defaults to
+`ML_API_URL=http://localhost:8001`; production model, scaler and metadata must
+be present under `ML_Model/api/models/production/`. See
+[`ml.md`](ml.md) and [`../ML_Model/api/README.md`](../ML_Model/api/README.md).
 
-## Suggested next move
-Pick one of:
-1. Wire the backend `/ws` relay into the frontend chart/ticker/depth
-   hooks (replace polling, finally honest real-time).
-2. Telegram/Discord webhook notifications on trade resolution
-   (complements the in-app toasts).
-3. Live execution scaffold (signed Binance REST, HMAC SHA256,
-   order-manager, wire the Settings "Auto-execute" toggle).
-4. Build the ML data/training pipeline: raw Binance fetch, cleaning,
-   15-feature generation, next-hour labels, time-based split, and model
-   persistence before wiring `services/ml.py`.
+## Recent documentation update — 2026-11-29
 
-Ask the user before proceeding — they have not chosen.
+- Updated project-owned Markdown to reflect the integrated LSTM prediction
+  path, model limitations, persistent paper trades and converter.
+- Removed stale claims that the ML service is only a placeholder or that
+  dual-XGBoost regression is the deployed model.
+
+## Known limitations
+
+- The LSTM service requires separate TensorFlow dependencies and model files;
+  prediction requests fail visibly when it is offline or not bootstrapped.
+- Model output is informational only; it is not included in strategy,
+  backtesting, paper trading or execution decisions.
+- Paper-trade monitoring uses fixed default symbols, timeframe and strategy
+  parameters; it is not live exchange trading.
+- Converter rates depend on public external FX and Binance endpoints.
+- Analytics and outcomes still poll because they recompute from candle
+  windows; the live market stream is reserved for chart/price/depth updates.
+- Some dashboard summary widgets remain illustrative rather than fully
+  derived from multiple independently-configured strategies.
+
+## Suggested next steps
+
+1. Add focused integration tests for ML proxy cache/health behavior and the
+   persistent trade endpoints.
+2. Record out-of-sample, fee-aware evaluation for the LSTM before considering
+   any decision-making use.
+3. Keep the frontend/backend API and operational docs synchronized as new
+   routes or model behavior are added.

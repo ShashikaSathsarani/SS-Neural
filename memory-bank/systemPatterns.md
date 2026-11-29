@@ -1,106 +1,81 @@
 # System Patterns — SS Neural
 
-> Architectural decisions, recurring patterns, and conventions.
+> Architectural boundaries and patterns that should remain consistent.
 
 ## High-level shape
-- **SSR application**: TanStack Start (file-based router on TanStack
-  Router). Routes in `src/routes/*` use `createFileRoute`. The app
-  renders on the server then hydrates on the client.
-- **Single reactive data layer**: market data + strategy params flow
-  downward from hooks; UI components are thin presenters.
-- **Pure strategy core**: `src/lib/strategy.ts` exposes `analyze`,
-  `backtest`, `snapshot`, `summarize` — no React, no network. This
-  makes the engine trivially testable and interchangeable.
 
-## Data flow
+- **React/Vite frontend:** UI, browser API hooks, chart rendering and strategy
+  parameter state.
+- **FastAPI backend (port 8000):** market-data access, Python strategy,
+  backtests, persistent simulated trades, converter endpoints and WebSocket
+  relay.
+- **LSTM service (port 8001):** TensorFlow model loading, feature engineering
+  and BTCUSDT 1h inference. The main backend calls it through `ML_API_URL`.
+- **No exchange execution:** paper trade records are simulated and no private
+  Binance endpoints are used for orders.
 
-```
-Binance REST  ──►  useKlines / useTicker / useDepth / useMany24h (binance.ts)
-                          │
-                          ▼
-                   analyze(klines, params)  ──►  Signal[]
-                          │
-                          ▼
-                   backtest(klines, signals)  ──►  BacktestResult
-                          │
-                          ▼
-                   summarize(result)  ──►  StrategySummary
-                          │
-                          ▼
-                   UI components (cards, chart, pages)
+## Data flows
+
+```text
+Binance REST / WebSocket -> backend -> frontend market hooks and chart
+Binance candles -> backend strategy -> signals/backtests -> dashboard
+Background paper manager -> SQLite trade store -> /api/trades -> dashboard
+Binance closed 1h candles -> LSTM API -> backend /api/ml/* -> Signals card
+FX API + Binance prices -> backend converter API -> Converter route
 ```
 
-`params` come from `src/lib/params-store.ts` — a tiny external store
-built on `useSyncExternalStore` + `localStorage`. Editing params in
-Settings re-runs every dependent `useMemo`.
+The browser never needs a direct connection to port 8001. Model output is
+isolated from the strategy and paper-trading flows.
 
 ## Key patterns
 
-### 1. Polling hooks, not sockets (for now)
-All live-data hooks follow the same shape:
-- `useState` for the snapshot.
-- `useEffect` that calls the fetcher once, then sets an interval.
-- `alive` flag + cleanup to avoid setState after unmount.
+### 1. Backend-owned strategy and market data
 
-```ts
-useKlines(symbol, interval, intervalMs, limit)
-useTicker(symbol, intervalMs)
-useDepth(symbol, intervalMs)
-useMany24h(symbols, intervalMs)
-```
+Python services own signal generation, indicators and backtests. Frontend
+strategy parameters are persisted in the browser and passed to the strategy
+endpoints; the ML predictor uses its separately versioned feature/model setup.
 
-When we migrate to WebSocket, only these hook bodies change. Their
-return shapes are stable so component-level edits stay minimal.
+### 2. ML proxy and hourly prediction cache
 
-### 2. Pure engine, swappable analysis
-`analyze(klines, symbol, params)` returns `Signal[]`. A future ML
-strategy replaces the body; everything downstream consumes the
-`Signal` shape unchanged.
+`backend/app/services/ml.py` is an HTTP client, not the model itself. It calls
+the standalone model API, caches predictions by UTC hour, coalesces concurrent
+requests and surfaces service errors. The model service drops the still-forming
+Binance candle and rejects feature windows with gaps or invalid values.
 
-### 3. Backtest doesn't pretend open trades are closed
-`backtest()` walks each signal forward; if neither TP nor SL is hit
-within `maxBars`, the trade remains `OPEN` at the current close — it
-is NOT sold into the equity curve. This keeps the equity curve honest
-about realized vs. unrealized performance.
+### 3. Paper trade persistence differs from backtest outcomes
 
-### 4. Live outcome tracking with transition toasts
-`useOutcomes(symbol, interval, limit)` keeps a `Map<signalTime,
-status>` of the previous status for every signal. When a trade flips
-`OPEN → TARGET` or `OPEN → STOP`, a `sonner` toast fires. First-run
-resolutions don't spam — only live transitions do.
+`/api/outcomes` recomputes trades over a bounded candle window. The
+background paper-trade manager instead records open/closed simulated trades in
+SQLite, so old history does not disappear when candles scroll out of the
+backtest window. Neither flow submits real orders.
 
-### 5. Single strategy-params store
-`params-store.ts` exposes `useStrategyParams()` (subscribe) and
-`setStrategyParams(patch)` / `resetStrategyParams()` (mutate). All
-analysis/backtest hooks read it. We deliberately avoided react-query
-for this — params are app state, not server cache.
+### 4. Live feeds and polling
 
-### 6. Card composition
-Dashboard pages are 12-column bento grids. Every card is one
-`card-surface card-in` wrapper. New cards expose a single named export
-from `src/components/cards.tsx` and accept `symbol` / callbacks as
-props. We never inject global stores into the inner DOM — props only.
+The backend relays Binance kline, ticker and depth WebSocket events. Frontend
+hooks seed from REST and consume the stream for live chart/price/depth updates.
+Analytics and outcome calculations poll REST because they are derived from
+candle windows.
 
-## Design conventions
+### 5. Honest model states
 
-### Color & styling
-- Palette is pinned in `src/styles.css` `:root` — the exact hex codes
-  from the brief. **Do not re-introduce OKLCH approximations.**
-- Custom Tailwind utilities: `card-surface`, `card-hover`, `card-in`,
-  `text-gold`, `text-gold-light`, `text-profit`, `text-loss`,
-  `pulse-dot`, `font-mono-data`, `font-display`.
-- Numbers in tables/sparklines use `font-mono-data` (JetBrains Mono).
+The ML card displays model scope, probabilities, confidence-threshold status,
+regime, timestamps and disclaimer. It must show an explicit error or offline
+state if the model API cannot respond; do not substitute a synthetic prediction.
+The LSTM does not change rule signals, paper-trade decisions or execution.
 
-### Filenames and exports
-- Routes: `src/routes/<name>.tsx` exporting `Route` via
-  `createFileRoute`.
-- Hooks: `src/hooks/use-<thing>.ts`.
-- Strategy/indicator pure code: `src/lib/*.ts` (no JSX, no React).
-- Components: PascalCase named exports.
+### 6. Single strategy-parameter store
 
-### Lovable scaffolding policy
-- The `@lovable.dev/vite-tanstack-config` preset is the build/dev
-  toolchain only — it does NOT ship to the runtime.
-- Any Lovable-specific runtime helper (e.g. `reportLovableError`) must
-  be removed. New error reporting uses plain `console.error`.
-- The `.lovable` directory MUST NOT be linked from app code.
+The frontend's `params-store.ts` is the dashboard source for configurable
+rule-based strategy parameters. The backend applies query overrides for the
+strategy endpoints. The LSTM uses its own fixed sequence/features and is not
+silently coupled to those controls.
+
+## UI and code conventions
+
+- Route modules live in `frontend/src/routes/`; API and shared types live in
+  `frontend/src/lib/`.
+- Backend API routes live in `backend/app/api/`; reusable business logic lives
+  under `backend/app/services/`.
+- Model inference and retraining files live under `ML_Model/api/`.
+- Keep API JSON field names aligned with `frontend/src/lib/types.ts`.
+- Keep the dashboard's fixed palette and existing component patterns.

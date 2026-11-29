@@ -1,0 +1,2 @@
+timestamp,window_rows,train_sequences,val_sequences,new_val_bal_acc,current_val_bal_acc,new_vol_threshold,model_swapped,swap_reason,dry_run
+2026-11-28T11:19:51.751404+00:00,43600,34738,8672,0.5298070347575299,0.0,0.005972128824601758,True,new model is better or equal,False

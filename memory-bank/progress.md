@@ -5,6 +5,17 @@
 
 ## Session log
 
+### 2026-11-29 (integrated LSTM and product feature documentation)
+- Documented the deployed BTCUSDT 1h LSTM prediction path: separate
+  TensorFlow API, backend proxy, per-hour prediction cache and Signals-page card.
+- Recorded the model's scope and limitations: 48 hourly steps, 35 features,
+  about 52.98% validation balanced accuracy and a provisional 0.55 threshold.
+- Updated architecture and product docs for persistent SQLite paper trades,
+  the converter, and the separation between ML predictions and strategy trades.
+- Corrected stale docs that described ML as a placeholder or the production
+  model as a dual XGBoost direction/return system.
+- Documentation-only update; tests were not run.
+
 ### 2026-07-19 (ML restart, audit, and outcome-label pivot)
 - Reset ML artifacts and retrained from scratch on rebuilt datasets.
 - Added strict validation scripts and completed 200-random-row feature/label audit.
@@ -63,7 +74,8 @@
   engine from TS verbatim — `indicators.py` (EMA/Wilder RSI/ATR/MACD/SMA/
   slope), `strategy.py` (`analyze`/`backtest`/`snapshot`/`summarize`/
   `DEFAULT_PARAMS`/`params_from_query`), `binance.py` (async httpx REST
-  client), `ml.py` (`predict()` placeholder for future sklearn/torch).
+  client), and the then-placeholder `ml.py` (`predict()` for a future
+  sklearn/torch integration at that point in the project history).
 - Added `app/ws/broadcaster.py`: `/ws` endpoint relaying Binance
   combined streams to all connected frontend clients, with refcounted
   upstream sockets and backoff reconnect.
@@ -99,43 +111,33 @@
   favicons, sidebar logo placement, sticky sidebar.
 - Removed logo from header + hero on user request; tightened favicon.
 
-## Validation snapshot (finalized)
+## Historical validation snapshot (2026-07-02)
 - Frontend `npx tsc --noEmit` → clean.
 - Frontend `npx vite build` → built successfully.
 - Backend `pytest` → 12 passed.
 - Backend `from app.main import app` → imports cleanly.
 
-## Final repo layout (root: `D:\PROJECTS\AI Trading Bot`)
+These results predate the current LSTM integration and are retained as a
+historical record; they are not validation of the latest working tree.
+
+## Current repo layout
 ```
-backend/    FastAPI + pandas/numpy — strategy engine & data
-  app/{main,config}.py
-  app/api/      market, signals, analytics, outcomes
-  app/services/ binance, indicators, strategy, ml
-  app/models/   schemas (Pydantic v2)
-  app/ws/       broadcaster (Binance WS relay)
-  tests/        test_indicators, test_strategy (12 pytest tests)
-frontend/   React 19 + Vite SPA — UI layer only
-  src/components/  Sidebar, TopNav, CandlestickChart, cards, Logo
-  src/hooks/       use-mobile
-  src/lib/         api (REST + polling), params-store, types, utils, chart-indicators
-  src/routes/      index, signals, analytics, portfolio, settings
-  src/main.tsx, styles.css
-  public/          ss-neural-logo.jpg + favicon PNGs
-memory-bank/   project context (projectbrief, techContext, systemPatterns,
-               productContext, activeContext, split-architecture, progress)
+backend/       FastAPI + strategy/data APIs, persistent paper trades and ML proxy
+frontend/      React 19 + Vite; Home, Signals, Analytics, Converter,
+               Portfolio and Settings routes
+ML_Model/api/  LSTM inference API, rolling retraining workflow and model artifacts
+memory-bank/   project and model documentation
 .gitignore
 README.md
 ```
 
 ## Deferred backlog
-- Wire backend `/ws` relay into the frontend chart/ticker/depth hooks
-  (replace polling — finally honest real-time).
 - Telegram/Discord webhook notifications on trade resolution.
 - Live execution: signed Binance REST (HMAC SHA256) + order-manager +
   wire the Settings "Auto-execute" toggle + API keys + execution-risk
   guards.
-- Replace `services/ml.py` placeholder with an actual trained model —
-  `predict()` is the plug point (needs labelled outcome data).
+- Evaluate the LSTM with cost-aware, out-of-sample tests before considering
+  any strategy integration; do not blend it into trading decisions meanwhile.
 - Replace illustrative `StrategiesCard` / `RadialActivityCard` with real
   per-strategy backtest outputs once a second strategy is added.
 - Optional: generate TS types from `openapi.json` to prevent drift.

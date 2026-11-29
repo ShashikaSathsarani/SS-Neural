@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { TopNav } from "@/components/TopNav";
+import { MLPredictionCard } from "@/components/MLPredictionCard";
 import { useSignals, fetchSignals } from "@/lib/api";
 import { useStrategyParams } from "@/lib/params-store";
 
@@ -57,6 +58,11 @@ function SignalsPage() {
       <div className="min-w-0 flex-1">
         <TopNav />
         <main className="grid grid-cols-1 gap-4 px-6 pb-8 lg:grid-cols-12">
+          {/* LSTM next-hour prediction (BTC/USDT 1h only) */}
+          <div className="lg:col-span-12">
+            <MLPredictionCard />
+          </div>
+
           <div className="card-surface card-in lg:col-span-12">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>

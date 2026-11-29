@@ -20,13 +20,17 @@
   reward-to-risk. Easy to explain to anyone; no black box.
 - **Every signal is a complete trade.** Entry, TP, SL, confidence,
   R:R. The user is never left wondering "OK, where do I get out?"
-- **Paper mode default.** The bot predicts and backtests but does
-  not place live orders. Switching to live trading is an opt-in later
-  step that requires Binance API keys.
+- **Paper mode default.** A background manager records simulated trades
+  persistently and checks their TP/SL outcomes. No live orders are placed.
 - **Dashboard-native.** Live candles, EMA overlays, signal markers,
   entry/TP/SL price lines, plus a "Trade Outcomes" feed and a full
   `/analytics` page so the user can audit accuracy, calibration, and
   per-symbol performance.
+- **Separate ML research signal.** A BTCUSDT 1h LSTM prediction is
+  shown on `/signals` with probabilities, confidence, regime, timestamps
+  and a clear research disclaimer. It does not control strategy trades.
+- **Practical market utility.** `/converter` converts supported fiat and
+  crypto currencies using current public FX and Binance price data.
 
 ## User experience principles (enforced in UI)
 - **Honest numbers.** No inflated "+127%" headline unless a backtest
@@ -51,10 +55,15 @@
   secondary text.
 
 ## What "AI" means here, honestly
-- The "AI" in the brand is aspirational. The current engine is a
-  deterministic rule-based system (technical indicators). Future
-  versions may add an ML model on top — the `analyze()` function is
-  pure and swappable, so an ML variant can replace or augment it
-  without touching the dashboard.
-- We do **not** claim "XGBoost" anywhere in the UI now. That was a
-  leftover from the Lovable template and has been corrected.
+- The product now includes an integrated TensorFlow/Keras LSTM direction
+  predictor for BTCUSDT on 1h candles. It predicts from closed candles and
+  displays up/down probabilities; the threshold-filtered result may be
+  `NO_SIGNAL`.
+- The LSTM is informational only. The rule-based engine remains the sole
+  source of trading signals, backtests and simulated trade decisions.
+- Current recorded validation balanced accuracy is about 53%; the 0.55
+  confidence threshold is provisional and fees can exceed the measured edge.
+  The model is experimental, not a profitability claim or financial advice.
+- The standalone model API and backend proxy are separate processes so the
+  main API does not need TensorFlow. The UI shows unavailable/error states
+  rather than inventing predictions when the model service is offline.

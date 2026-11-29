@@ -135,3 +135,40 @@ export interface Snapshot {
   macdHist: number;
   price: number;
 }
+
+// Output of the LSTM direction model (ML_Model/api/api/predictor.py),
+// served through the backend at /api/ml/predict.
+export type MLDirection = "UP" | "DOWN";
+export type MLSignal = "UP" | "DOWN" | "NO_SIGNAL";
+export type MLRegime =
+  | "Bull_LowVol"
+  | "Bull_HighVol"
+  | "Bear_LowVol"
+  | "Bear_HighVol";
+
+export interface MLPrediction {
+  signal_candle_time: string; // ISO time of the closed candle used
+  close_price: number;
+  regime: MLRegime;
+  prob_up: number; // 0..1
+  prob_down: number; // 0..1
+  prediction: MLDirection; // raw 0.5 cut-off
+  signal: MLSignal; // after the confidence threshold
+  confidence_label: string;
+  above_threshold: boolean;
+  confidence_threshold: number;
+  vol_threshold: number;
+  model_trained_on: string;
+  model_window_start: string;
+  model_window_end: string;
+  server_time_utc: string;
+  disclaimer: string;
+}
+
+export interface MLHealth {
+  online: boolean;
+  status: string;
+  model_loaded: boolean;
+  model_trained_on?: string;
+  detail?: string;
+}

@@ -1,107 +1,98 @@
-# SS Neural — AI Trading Bot
+# SS Neural — AI Trading Dashboard
 
-Low-risk, ML-ready AI trading dashboard with a separated **React/TypeScript
-frontend** and **Python/FastAPI backend**. The backend owns the strategy
-engine, market-data fetching, and (eventually) ML models. The frontend is
-a thin SPA that renders candles, signals, backtests, and toasts.
+SS Neural is a paper-first crypto trading dashboard with a React frontend, a
+Python API, a rule-based strategy and a separate research LSTM prediction
+service. It uses public market-data APIs; it does not place live orders.
 
-```
-D:\PROJECTS\AI Trading Bot\
-├── frontend/            # React 19 + Vite SPA (TanStack Router in memory mode)
-│   ├── package.json
-│   ├── vite.config.ts   # proxies /api + /ws -> http://localhost:8000 in dev
-│   ├── index.html
-│   └── src/
-│       ├── components/  # Sidebar, TopNav, CandlestickChart, cards, Logo
-│       ├── hooks/       # use-mobile (UI only)
-│       ├── lib/         # api.ts (REST + WS hooks), params-store, types, utils
-│       └── routes/      # index, signals, analytics, portfolio, settings
-│
-├── backend/             # FastAPI + pandas/numpy — strategy engine lives here
-│   ├── pyproject.toml
-│   └── app/
-│       ├── main.py      # FastAPI app, CORS, router registration, lifespan
-│       ├── config.py
-│       ├── api/         # market, signals, analytics, outcomes (REST)
-│       ├── services/    # binance.py (httpx+WS), indicators.py, strategy.py, ml.py
-│       ├── models/      # Pydantic v2 schemas
-│       └── ws/          # WebSocket relay for Binance streams
-│
-├── memory-bank/         # project context files (projectbrief, techContext, etc.)
-├── bot-strat-central/   # legacy Lovable/SSR app — kept as backup, safe to delete later
-└── README.md
+## Architecture
+
+```text
+frontend/                 React 19 + Vite dashboard
+  src/routes/             Home, Signals, Analytics, Converter, Portfolio, Settings
+  src/components/         Dashboard cards, charts, LSTM prediction card
+  src/lib/                REST/WebSocket clients, types, settings store
+backend/                  FastAPI app on port 8000
+  app/api/                 Market, signals, analytics, outcomes, trades,
+                           converter and ML proxy endpoints
+  app/services/            Binance client, indicators, strategy,
+                           persistent paper-trade manager and ML client
+ML_Model/api/              Standalone LSTM service and rolling retraining pipeline
+memory-bank/               Project and model documentation
 ```
 
-## Strategy (current — rule-based, low risk)
+The browser talks only to the backend. The backend proxies ML requests to the
+separate TensorFlow service (default `http://localhost:8001`). The service
+separation keeps TensorFlow and model loading out of the main API process.
 
-- **Indicators**: EMA(12), EMA(26), RSI(14), ATR(14), MACD(12/26/9).
-- **BUY**: EMA fast crosses ABOVE slow, RSI in [50, rsiUpper], MACD histogram > 0.
-- **SELL**: EMA fast crosses BELOW slow, RSI in [rsiLower, 50], MACD histogram < 0.
-- **Risk**: stop = entry ± 1.5 × ATR · target = entry ± 3.0 × ATR (2:1 R:R) · 2% risk per trade.
-- **Confidence**: blend of EMA-slope trend, RSI momentum, volume conviction, MACD coherence.
-- **ML**: `backend/app/services/ml.py` is an empty plug — a real sklearn/torch
-  model can drop in there later without touching the frontend contract.
+## What is implemented
 
-## Run it locally
+- Live Binance market data, charts, signals, backtests and performance analytics.
+- Rule-based EMA/RSI/MACD signals with ATR-sized stops and targets. Strategy
+  settings are editable from the dashboard.
+- Background paper-trade monitoring for BTCUSDT, ETHUSDT, SOLUSDT and BNBUSDT.
+  Trades and their outcomes are stored in SQLite and exposed through `/api/trades`.
+- A BTC/USDT 1-hour LSTM direction prediction on the Signals page. The card
+  displays up/down probabilities, confidence-threshold status, market regime,
+  candle/model timestamps and the research disclaimer.
+- A fiat/crypto converter with live fiat rates and Binance crypto prices.
+- Binance WebSocket relay for live chart, ticker and depth streams.
 
-### 1. Backend (http://localhost:8000)
+The LSTM predicts direction only. It is not blended into rule-based signals,
+does not drive the paper-trade manager, and does not place orders. Its latest
+recorded validation balanced accuracy is about 53%; the 55% confidence threshold
+is provisional and transaction costs can exceed the measured edge. Treat its
+output as experimental research, not financial advice or a profitable strategy.
 
-**Windows PowerShell** (you already have `.venv` created):
+## Run locally
+
+Start each service in its own terminal. Use a Python environment that has the
+dependencies for that service installed.
+
+### Backend (port 8000)
+
 ```powershell
 cd backend
-.venv\Scripts\Activate.ps1          # activate the venv (run once per terminal)
-pip install -e .                     # install fastapi, uvicorn, pandas, numpy, httpx, websockets, scikit-learn
-uvicorn app.main:app --reload --port 8000
-```
-
-If `Activate.ps1` is blocked by execution policy, run it with:
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.venv\Scripts\Activate.ps1
-```
-…or skip activation and call uvicorn directly via the venv exe:
-```powershell
-.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
-```
-
-**Unix / macOS**:
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate
 pip install -e .
 uvicorn app.main:app --reload --port 8000
 ```
 
-Health check: open `http://localhost:8000/api/docs` for the OpenAPI UI.
+### LSTM predictor (port 8001)
 
-### 2. Frontend (http://localhost:5173)
-```bash
+```powershell
+cd ML_Model\api
+pip install fastapi uvicorn tensorflow scikit-learn joblib pandas numpy requests
+uvicorn api.predictor:app --host 127.0.0.1 --port 8001
+```
+
+The production model files must exist under
+`ML_Model\api\models\production\`. Bootstrap/retrain instructions are in
+[`ML_Model/api/README.md`](ML_Model/api/README.md). Override the backend's
+predictor URL with `ML_API_URL` if the model service is hosted elsewhere.
+
+### Frontend (port 5173)
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
-The Vite dev server proxies `/api/*` and `/ws` to the backend, so the SPA
-calls relative URLs in dev.
 
-### 3. Verify
-- Dashboard loads live Binance candles + signal card + order book.
-- /signals shows real per-symbol signal history.
-- /analytics shows aggregated win rate, profit factor, R-multiple histogram,
-  confidence calibration, and the trade ledger (all from the backend).
-- Update a Strategy Parameter in /settings — every dashboard widget
-  re-evaluates immediately (params are sent as query params to the backend).
+Vite proxies `/api` and `/ws` to the backend. Open `http://localhost:5173`.
 
-## Real-time
+If the LSTM service is stopped or its model is unavailable, the rest of the
+dashboard remains usable; the prediction card reports why its prediction could
+not be loaded. The backend exposes `/api/docs` for the HTTP API documentation.
 
-The backend owns the Binance WebSocket connection(s); the frontend opens a
-single WebSocket to `/ws?streams=...` and the backend relays upstream
-Binance events. REST endpoints are polled on 10–60 s intervals today; the
-WebSocket layer is in place for chart/ticker/depth streaming once we wire
-the chart to it.
+## Key API routes
 
-## Notes
-- The bot runs in **paper / prediction mode**. Live order placement is not
-  implemented — Settings has placeholder inputs for Binance API keys.
-- `bot-strat-central/` (the old TanStack Start SSR app) is kept untouched
-  as a backup; delete it once the new split has equal or better parity.
+| Route | Purpose |
+| --- | --- |
+| `/api/market/*` | Binance candles, tickers and order-book depth |
+| `/api/signals`, `/api/analytics`, `/api/outcomes` | Rule-based signals, backtests and rolling-window outcomes |
+| `/api/trades`, `/api/trades/summary` | Persistent paper-trade history and counts |
+| `/api/converter/rates`, `/api/converter/currencies` | Fiat/crypto rates and supported currencies |
+| `/api/ml/predict`, `/api/ml/health`, `/api/ml/model_info` | LSTM service proxy |
+| `/ws` | Binance combined-stream relay |
+
+See the [backend README](backend/README.md) for request/response details and
+the [memory bank](memory-bank/) for system design and current project status.

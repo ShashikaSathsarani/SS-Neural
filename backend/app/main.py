@@ -12,8 +12,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import analytics, converter, market, outcomes, signals, trades
+from .api import analytics, converter, market, ml, outcomes, signals, trades
 from .config import settings
+from .services import ml as ml_service
 from .services.binance import binance
 from .services.trade_manager import start_trade_manager, stop_trade_manager
 from .ws.broadcaster import hub
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
     finally:
         await stop_trade_manager()
         await binance.close()
+        await ml_service.close()
         for up in list(hub.upstreams.values()):
             await up.stop()
         hub.upstreams.clear()
@@ -52,6 +54,7 @@ app.include_router(analytics.router)
 app.include_router(outcomes.router)
 app.include_router(converter.router)
 app.include_router(trades.router)
+app.include_router(ml.router)
 app.include_router(ws_router)
 
 

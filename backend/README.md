@@ -1,115 +1,99 @@
 # SS Neural — Backend
 
-FastAPI backend for the **SS Neural** AI-trading dashboard. Ports the
-TypeScript strategy engine from `../bot-strat-central/src/lib` to Python
-*mathematically identically* and exposes the REST + WebSocket endpoints the
-frontend consumes.
+FastAPI application for market data, the rule-based strategy, analytics,
+persistent paper-trade tracking, conversion rates and the LSTM service proxy.
+The backend runs on port `8000`; TensorFlow inference runs in a separate
+service on port `8001`.
 
-## Stack
+## Stack and layout
 
-- Python 3.11+
-- FastAPI + uvicorn
-- httpx (async Binance REST), websockets (upstream Binance relay)
-- numpy / pandas (indicator math)
-- pydantic v2 (request/response models)
+- Python 3.11+, FastAPI, uvicorn, httpx, websockets, pandas, numpy and Pydantic.
+- `app/api/`: market, signals, analytics, outcomes, trades, converter and ML
+  proxy routes.
+- `app/services/`: Binance REST access, indicators, strategy, paper-trade
+  manager/store and asynchronous ML proxy client.
+- `app/ws/`: Binance combined-stream WebSocket relay.
 
-## Layout
+The ML client calls `ML_API_URL` (default `http://localhost:8001`). The heavy
+TensorFlow dependency belongs to `ML_Model/api`, not this application.
 
-```
-backend/
-  pyproject.toml
-  app/
-    main.py            # FastAPI app, CORS, router registration, lifespan
-    config.py          # Binance REST/WS URLs + CORS origins (env-overridable)
-    models/schemas.py  # Pydantic v2 models + NaN/Inf -> null sanitizer
-    api/
-      market.py        # /api/market/{klines,ticker,tickers,depth}
-      signals.py       # /api/signals
-      analytics.py     # /api/analytics
-      outcomes.py      # /api/outcomes
-    services/
-      binance.py       # async httpx REST client
-      indicators.py    # ema, rsi (Wilder), atr (Wilder), macd, sma, slope
-      strategy.py      # analyze, backtest, snapshot, summarize, DEFAULT_PARAMS
-      ml.py            # placeholder for a future sklearn/torch model
-    ws/broadcaster.py  # /ws relay (Binance combined stream -> frontend clients)
-  tests/
-    test_indicators.py
-    test_strategy.py
-```
+## Install and run
 
-## Install
-
-```bash
+```powershell
 cd backend
-pip install -e .            # or: pip install fastapi uvicorn[standard] pandas numpy httpx websockets pydantic
-```
-
-## Run
-
-```bash
+pip install -e .
 uvicorn app.main:app --reload --port 8000
 ```
 
-The app listens on `0.0.0.0:8000`. CORS allows `http://localhost:5173`
-(Vite dev) and `http://localhost:3000` (Vite preview).
+The app listens on `0.0.0.0:8000`. Interactive OpenAPI docs are available at
+`http://localhost:8000/api/docs`.
 
-## Tests
-
-```bash
-pytest
-```
+Run the prediction service separately; see
+[`../ML_Model/api/README.md`](../ML_Model/api/README.md). The dashboard and
+other backend endpoints work when the predictor is offline, but ML prediction
+requests report the offline status.
 
 ## REST contract
 
-| Method | Path | Returns |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/market/klines?symbol=BTCUSDT&interval=1h&limit=600` | `[{time,open,high,low,close,volume}]` (time in unix seconds) |
-| GET | `/api/market/ticker?symbol=BTCUSDT` | `{symbol,lastPrice,priceChangePercent,highPrice,lowPrice,volume,quoteVolume}` |
-| GET | `/api/market/tickers?symbols=BTCUSDT,ETHUSDT` | `[{symbol,...}]` |
-| GET | `/api/market/depth?symbol=BTCUSDT&limit=20` | `{bids:[[price,qty]],asks:[[price,qty]]}` |
-| GET | `/api/signals?symbol=BTCUSDT&interval=1h&limit=600` | `{signals,latest,snapshot,recent}` (recent = last 5 reversed) |
-| GET | `/api/analytics?symbols=BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT&interval=1h&limit=600` | `{summary,perSymbol:[{symbol,summary,tradesCount,result:{totalReturnPct,equity}}],trades}` |
-| GET | `/api/outcomes?symbol=BTCUSDT&interval=1h&limit=600` | `{trades,resolved,open}` |
+| GET | `/api/market/klines?symbol=BTCUSDT&interval=1h&limit=600` | OHLCV candles |
+| GET | `/api/market/ticker?symbol=BTCUSDT` | One 24-hour ticker |
+| GET | `/api/market/tickers?symbols=BTCUSDT,ETHUSDT` | Multiple tickers |
+| GET | `/api/market/depth?symbol=BTCUSDT&limit=20` | Order-book depth |
+| GET | `/api/signals?symbol=BTCUSDT&interval=1h&limit=600` | Signals, latest signal and snapshot |
+| GET | `/api/analytics?symbols=BTCUSDT,ETHUSDT&interval=1h&limit=600` | Backtest summaries, per-symbol data and trades |
+| GET | `/api/outcomes?symbol=BTCUSDT&interval=1h&limit=600` | Rolling-window open/resolved outcomes |
+| GET | `/api/trades?symbol=BTCUSDT&limit=500` | Persistent paper-trade history |
+| GET | `/api/trades/summary` | Persistent trade counts and win rate |
+| GET | `/api/converter/rates` | Current fiat and crypto rates |
+| GET | `/api/converter/currencies` | Supported currency codes |
+| GET | `/api/ml/predict?refresh=false` | Cached next-hour BTC/USDT LSTM prediction |
+| GET | `/api/ml/health` | Predictor reachability and model load status |
+| GET | `/api/ml/model_info` | Loaded model and threshold metadata |
 
-A failed symbol in `/api/analytics` is reported inline as
-`{symbol,summary:null,tradesCount:0,result:null,error:"..."}` so one bad
-symbol never nukes the whole response.
+Strategy endpoints accept the dashboard's strategy parameters as query
+parameters. A failed symbol in `/api/analytics` is returned inline with an
+`error` field so that one failed request does not invalidate other symbols.
+
+## Paper-trade manager
+
+The FastAPI lifespan starts a background paper-trade manager. Every 60 seconds
+it checks BTCUSDT, ETHUSDT, SOLUSDT and BNBUSDT using the default 1-hour
+rule-based strategy, opens new signals and resolves tracked trades against
+subsequent candles. Ambiguous same-candle stop/target hits are treated as a
+stop; unresolved trades time out after 60 bars. Trade state is kept in SQLite
+and exposed by `/api/trades`. This is simulated tracking, not exchange order
+execution.
+
+## ML proxy behavior
+
+The backend forwards `/api/ml/predict`, `/api/ml/health` and
+`/api/ml/model_info` to the standalone LSTM service. Prediction responses are
+cached per UTC hour and concurrent requests are coalesced, avoiding repeated
+Binance fetches and model inference for the same candle. A failed prediction
+returns a clear HTTP error; health remains available with an `online: false`
+response when the predictor cannot be reached.
+
+The model is BTC/USDT 1-hour only and is informational. It is not blended into
+the EMA/RSI/MACD strategy or used by the paper-trade manager. Its validation
+balanced accuracy is about 53%, and its 55% confidence threshold is provisional.
 
 ## WebSocket contract
 
-```
+Connect to:
+
+```text
 ws://localhost:8000/ws?streams=kline:btcusdt:1h,ticker:btcusdt,depth:btcusdt:20
 ```
 
-The server opens one upstream Binance combined stream per distinct `streams`
-query (refcounted across clients):
+The backend relays Binance combined-stream events to clients in the shape
+`{"stream":"kline|ticker|depth","symbol":"BTCUSDT","data":{...}}`. The upstream
+payload is passed through; reconnect attempts use an increasing backoff.
 
+## Tests
+
+```powershell
+cd backend
+pytest
 ```
-wss://stream.binance.com:9443/stream?streams=btcusdt@kline_1h/btcusdt@ticker/btcusdt@depth20@100ms
-```
-
-Every upstream message is relayed to all connected frontend clients as:
-
-```json
-{"stream": "kline" | "ticker" | "depth", "symbol": "BTCUSDT", "data": { ...binance payload... }}
-```
-
-The Binance `data` payload is passed through unchanged (kline `k` contains
-`t`,`o`,`h`,`l`,`c`,`v`,`x`; the frontend normalizes). Reconnection uses a
-1s -> 2s -> 5s -> 15s (cap) backoff.
-
-## NaN / Infinity handling
-
-JavaScript's `JSON.stringify` emits `null` for `NaN` / `Infinity`. The backend
-mirrors this: `app.models.schemas.sanitize` recursively converts non-finite
-floats to `None` before serialization, so the frontend's `Number.isNaN` /
-null checks behave exactly as against the TS engine.
-
-## Strategy math
-
-Faithfully ported from `bot-strat-central/src/lib/indicators.ts` and
-`strategy.ts` — see the docstrings in `app/services/indicators.py` and
-`app/services/strategy.py`. `DEFAULT_PARAMS`, the EMA cross rules, the 2:1
-ATR stop/target, the confidence blend, the backtest walk-forward logic and
-the `summarize` statistics all match the reference engine.

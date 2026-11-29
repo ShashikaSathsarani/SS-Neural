@@ -1,0 +1,9 @@
+{
+  "val_balanced_accuracy": 0.5298070347575299,
+  "trained_on": "2026-11-28T11:24:30.392975+00:00",
+  "window_start": "2021-11-04",
+  "window_end": "2026-10-25",
+  "vol_threshold": 0.005972128824601758,
+  "seq_len": 48,
+  "window_hours": 43800
+}

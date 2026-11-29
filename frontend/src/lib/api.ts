@@ -8,6 +8,8 @@ import type {
   BacktestTrade,
   StrategySummary,
   StrategyParams,
+  MLPrediction,
+  MLHealth,
 } from "./types";
 
 // In dev, Vite proxies `/api` and `/ws` to http://localhost:8000 (see vite.config.ts).
@@ -21,7 +23,18 @@ const URL = (path: string) => `${API_BASE}${path}`;
 
 async function getJSON<T>(path: string): Promise<T> {
   const r = await fetch(URL(path));
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText} on ${path}`);
+  if (!r.ok) {
+    // Surface FastAPI's `detail` message (e.g. "ML predictor is offline …")
+    // so the UI can show why a request failed, not just the status code.
+    let detail = "";
+    try {
+      const body = await r.json();
+      if (body && typeof body.detail === "string") detail = `: ${body.detail}`;
+    } catch {
+      /* body was not JSON */
+    }
+    throw new Error(`${r.status} ${r.statusText} on ${path}${detail}`);
+  }
   return (await r.json()) as T;
 }
 
@@ -163,6 +176,20 @@ export const fetchOutcomes = (
   getJSON<OutcomesResponse>(
     `/api/outcomes${qsWithStrategy({ symbol, interval, limit }, params)}`,
   );
+
+/* ---------- ML model (LSTM, BTC/USDT 1h) ---------- */
+
+export const fetchPrediction = () => getJSON<MLPrediction>(`/api/ml/predict`);
+
+export const fetchMLHealth = () => getJSON<MLHealth>(`/api/ml/health`);
+
+/**
+ * Polls the ML prediction. The backend caches it per hourly candle, so a
+ * 60s poll is cheap and picks up the new prediction soon after each hour.
+ */
+export function usePrediction(intervalMs = 60_000) {
+  return usePoll(() => fetchPrediction(), [], intervalMs);
+}
 
 /* ---------- Polling hooks ---------- */
 

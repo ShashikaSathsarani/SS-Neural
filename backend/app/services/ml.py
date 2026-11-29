@@ -1,108 +1,121 @@
-"""ML inference placeholder.
+"""ML prediction client.
 
-This is where a trained sklearn / torch model will plug in later. For now no
-model is loaded and :func:`predict` is a no-op so the strategy engine stays
-pure and deterministic.
+The LSTM direction model runs as its own FastAPI service
+(``ML_Model/api/api/predictor.py``, default http://localhost:8001). It is kept
+separate because it needs TensorFlow, which is heavy and would slow down and
+bloat this backend.
 
-The intended integration point: a future implementation will accept the
-strategy ``FeatureSet`` (or a vectorized window of indicator values) and
-return a score / label that the signal pipeline can blend with the rule-based
-confidence. Until then ``is_ml_enabled`` reports ``False`` so callers can
-short-circuit any ML code paths.
+This module is the backend's only link to that service. It:
+  * calls the predictor's /predict, /health and /model_info endpoints;
+  * caches /predict per closed hourly candle, so many browser tabs polling the
+    web app trigger at most one Binance fetch + LSTM run per hour;
+  * turns connection failures into a clear "predictor offline" error instead
+    of a crash.
+
+The ML output is shown in the UI only. It is deliberately NOT blended into the
+rule-based strategy or the paper-trading bot: the model's README notes that
+transaction fees exceed its ~54% edge.
 """
 from __future__ import annotations
 
+import asyncio
+import time
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
-from pathlib import Path
-import joblib
-import numpy as np
 
-_MODEL_DIR = Path(__file__).resolve().parents[2] / "ML_Model" / "models"
-_CLASSIFIER_PATH = _MODEL_DIR / "classifier.joblib"
-_REGRESSOR_PATH = _MODEL_DIR / "regressor.joblib"
+import httpx
 
-_clf = None
-_reg = None
+from ..config import settings
 
 
-def _load_models() -> None:
-    global _clf, _reg
-    if _clf is not None and _reg is not None:
-        return
-    if _CLASSIFIER_PATH.exists() and _REGRESSOR_PATH.exists():
-        try:
-            _clf = joblib.load(_CLASSIFIER_PATH)
-            _reg = joblib.load(_REGRESSOR_PATH)
-        except Exception:
-            _clf = None
-            _reg = None
-    else:
-        _clf = None
-        _reg = None
+class MLServiceError(Exception):
+    """Raised when the predictor can't be reached or returns an error."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
-def is_ml_enabled() -> bool:
-    _load_models()
-    return _clf is not None and _reg is not None
+_client: Optional[httpx.AsyncClient] = None
+_cache: Dict[str, Any] = {"hour": None, "data": None}
+_lock = asyncio.Lock()
+_RETRY_AFTER_ERROR_S = 60  # don't hammer an offline predictor
+_last_error_at = 0.0
+_last_error: Optional[MLServiceError] = None
 
 
-def predict(features: Any) -> Optional[Dict[str, Any]]:
-    """Run model inference over a single feature vector.
+def _get_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None:
+        # /predict fetches 1000 candles from Binance and runs the LSTM,
+        # so allow more time than a normal REST call.
+        _client = httpx.AsyncClient(base_url=settings.ml_api_url, timeout=30.0)
+    return _client
 
-    `features` may be a mapping or sequence matching the expected
-    15 feature order. Returns dict with: `direction`, `probs`,
-    `predicted_return`, `predicted_close` (if models are available),
-    otherwise returns None.
-    """
-    _load_models()
-    if _clf is None or _reg is None:
-        return None
 
-    # Convert input into 2D numeric array
-    if isinstance(features, dict):
-        # maintain the feature order expected by the model pipeline
-        FEATURE_COLUMNS = [
-            "return_5_normalized",
-            "return_30_normalized",
-            "rsi_14",
-            "adx",
-            "atr_normalized",
-            "bb_position",
-            "dist_from_ema200",
-            "dist_from_high_20",
-            "dist_from_low_20",
-            "volume_ratio",
-            "price_vs_vwap",
-            "candle_body_ratio",
-            "cvd_normalized",
-            "hour_sin",
-            "hour_cos",
-        ]
-        try:
-            x = np.array([[float(features[k]) for k in FEATURE_COLUMNS]])
-        except Exception:
-            return None
-    else:
-        # assume sequence-like
-        x = np.asarray(features, dtype=float).reshape(1, -1)
+async def close() -> None:
+    """Close the shared HTTP client (called on app shutdown)."""
+    global _client
+    if _client is not None:
+        await _client.aclose()
+        _client = None
 
-    # Classifier
+
+async def _get(path: str) -> Dict[str, Any]:
     try:
-        probs = _clf.predict_proba(x)[0].tolist()
-        pred_class = int(_clf.predict(x)[0])
-        mapping = {0: "DOWN", 1: "STEADY", 2: "UP"}
-        direction = mapping.get(pred_class, "STEADY")
-    except Exception:
-        return None
+        r = await _get_client().get(path)
+    except httpx.HTTPError as exc:
+        raise MLServiceError(
+            503,
+            f"ML predictor is offline at {settings.ml_api_url} ({exc.__class__.__name__}). "
+            "Start it with: uvicorn api.predictor:app --port 8001",
+        )
+    if r.status_code != 200:
+        try:
+            detail = r.json().get("detail", r.text)
+        except ValueError:
+            detail = r.text
+        raise MLServiceError(r.status_code, str(detail))
+    return r.json()
 
-    # Regressor
-    try:
-        predicted_return = float(_reg.predict(x)[0])
-    except Exception:
-        predicted_return = None
 
-    return {
-        "direction": direction,
-        "probs": probs,
-        "predicted_return": predicted_return,
-    }
+def _current_hour() -> str:
+    # A new candle closes at the top of every hour; the prediction only
+    # changes then, so the cache key is the current UTC hour.
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
+
+
+async def get_prediction(force: bool = False) -> Dict[str, Any]:
+    """Return the latest prediction, cached per hourly candle."""
+    global _last_error_at, _last_error
+    hour = _current_hour()
+    if not force and _cache["hour"] == hour and _cache["data"] is not None:
+        return _cache["data"]
+
+    async with _lock:
+        # Another request may have filled the cache while we waited.
+        if not force and _cache["hour"] == hour and _cache["data"] is not None:
+            return _cache["data"]
+        if (
+            not force
+            and _last_error is not None
+            and time.monotonic() - _last_error_at < _RETRY_AFTER_ERROR_S
+        ):
+            raise _last_error
+        try:
+            data = await _get("/predict")
+        except MLServiceError as exc:
+            _last_error, _last_error_at = exc, time.monotonic()
+            raise
+        _last_error = None
+        _cache["hour"], _cache["data"] = hour, data
+        return data
+
+
+async def get_health() -> Dict[str, Any]:
+    return await _get("/health")
+
+
+async def get_model_info() -> Dict[str, Any]:
+    return await _get("/model_info")

@@ -1,59 +1,65 @@
 # Project Brief — SS Neural
 
-> Source of truth for what this project is and why it exists.
-> Other memory-bank files derive from this.
+> Source of truth for the product, its current architecture and boundaries.
 
 ## What
-**SS Neural** is an AI-assisted crypto trading dashboard built on
-TanStack Start (SSR React) + Tailwind v4 + TradingView `lightweight-charts`.
-It pulls live market data from Binance's public REST API and currently
-runs a single, deliberately simple, low-risk rule-based strategy that
-produces fully specified trades (entry + take-profit + stop-loss), while
-the ML model track is planned as a separate paper-first upgrade.
 
-## Who it's for
-A solo trader who wants to start with the simplest possible automated
-strategy, watch it on a clean dashboard, verify it works, and only then
-graduate to live trading and more complex models.
+**SS Neural** is a paper-first crypto trading dashboard with a React/Vite
+frontend and a Python/FastAPI backend. It combines a transparent, deterministic
+EMA/RSI/MACD strategy with a separate BTC/USDT 1-hour LSTM direction predictor.
+The model prediction is displayed as research information; it does not drive
+the strategy or execute trades.
+
+## Who it is for
+
+A trader who wants to inspect live market data, understand each rule-based
+signal and its entry/stop/target, evaluate backtests, and monitor simulated
+trade outcomes before considering any greater automation.
 
 ## Core goals
-1. **Low-risk first** — every signal defines Entry, Stop, and Take Profit
-   with a fixed 2:1 reward-to-risk. No naked market calls.
-2. **Honest & verifiable** — real Binance data, deterministic engine,
-  full backtest + analytics. Any ML work must be labeled as planned or
-  experimental until the trained model is actually wired in.
-3. **Dashboard UX** — a premium bento UI on the user-supplied gold
-   palette (`#0A0E1A` / `#111827` / `#C9A96E` / `#22C55E` / `#EF4444`).
-4. **Paper-first** — runs in prediction/paper mode by default. Live
-   order execution is a future milestone, not the starting point.
 
-## Explicit non-goals (for now)
-- Multi-strategy portfolio — only one strategy active.
-- Live order placement (private Binance endpoints) — Settings has
-  placeholder fields only.
-- Short-timeframe scalping tuning — the engine acts on candle closes
-  per interval, not sub-second ticks.
-- Heavy ML / neural net training in the runtime path — the current engine
-  is rule-based indicators, and any ML model must remain a separate,
-  paper-first milestone until it is fully validated.
+1. **Risk context first** — rule-based signals specify entry, stop and target
+   using ATR-based risk levels.
+2. **Honest, verifiable output** — distinguish live market data, rule-based
+   backtests, persistent simulated trades and experimental ML predictions.
+3. **Useful dashboard** — live charts, signal history, analytics, a persistent
+   paper-trade view and fiat/crypto conversion.
+4. **Paper-first operation** — no private exchange keys or live order
+   placement are part of the current trading flow.
+5. **Explicit ML boundaries** — the LSTM is BTCUSDT/1h only, requires its own
+   service, and remains informational until independently validated.
 
-## Success criteria (current milestone)
-- Dashboard renders live Binance candles, prices, and order book.
-- Strategy engine emits qualified BUY/SELL with entry/TP/SL every
-  crossover that passes EMA + RSI + MACD filters.
-- Backtest produces realistic win rate, profit factor, expectancy,
-  and a per-symbol breakdown.
-- In-app toasts fire on TP/SL hits.
-- `/analytics` page gives a full accuracy summary.
-- Strategy params editable live from Settings, persisted to localStorage.
-- ML milestone readiness: cleaned hourly dataset, 15-feature pipeline,
-  UP / STEADY / DOWN labels, and a retraining plan that only uses
-  already-closed candles.
+## Current architecture
 
-## Next milestone candidates
-- WebSocket real-time layer for chart + order book (display only).
-- Telegram/Discord webhook notifications on trade resolution.
-- Binance private REST (HMAC SHA256) + order-manager for live execution.
-- ML upgrade track: plug the dual XGBoost classifier/regressor into the
-  cleaned 1-hour feature pipeline, then retrain on a daily/weekly cadence
-  using only completed candles.
+- `frontend/`: React 19 + Vite SPA with Home, Signals, Analytics, Converter,
+  Portfolio and Settings routes.
+- `backend/`: FastAPI service on port 8000 for Binance data, rule-based signals,
+  analytics, SQLite-backed paper trades and proxy APIs.
+- `ML_Model/api/`: separate TensorFlow LSTM prediction service, normally on
+  port 8001.
+- `memory-bank/`: canonical project documentation.
+
+The browser calls the backend, not the model service directly. See
+[`split-architecture.md`](split-architecture.md) for API and process boundaries.
+
+## Explicit non-goals
+
+- Live exchange order placement.
+- Using model output as an input to rule-based signal generation, paper-trade
+  entry or position management.
+- Claiming the model is profitable based on its current validation score.
+- A deployed ML return regressor, price target or three-way UP/STEADY/DOWN
+  classifier; those appear only in older research plans.
+- A multi-strategy portfolio engine.
+
+## Current success criteria
+
+- Dashboard displays live Binance candles/prices/depth and rule-based signals.
+- Strategy settings, backtests, analytics and outcome tracking work through
+  the backend.
+- Persistent paper-trade records remain available beyond the rolling
+  backtest-candle window.
+- The Signals page can display the latest BTCUSDT 1h LSTM prediction and
+  report when its service or model is unavailable.
+- Converter can use current rates for supported fiat and crypto pairs.
+- Model and strategy behavior are described accurately and separately.

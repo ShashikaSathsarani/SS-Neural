@@ -1,114 +1,94 @@
-# Split Architecture — SS Neural
+# Architecture — SS Neural
 
-> **Major refactor (2026-07-02):** the app was split into a separate
-> Python backend and a React SPA frontend. The old TanStack Start SSR app
-> in `bot-strat-central/` is kept untouched as a backup; delete it once
-> the new split has equal or better parity.
+## Runtime services
 
-## Why split
-The user wants a **clear backend** because this is an ML project — the
-rule-based EMA/RSI/MACD engine is the *initial* strategy, but the real
-goal is to drop in sklearn/torch models later. Mixing the engine with
-SSR React routing made the boundary fuzzy and made real-time
-WebSockets + signed trading + ML training awkward.
-
-## New layout (repo root: `D:\PROJECTS\AI Trading Bot`)
-
-```
-frontend/                # React 19 + Vite SPA (TanStack Router in memory/history mode)
-  package.json
-  vite.config.ts         # proxies /api + /ws -> http://localhost:8000 in dev
-  index.html
-  src/
-    components/          # Sidebar, TopNav, CandlestickChart, cards, Logo
-    hooks/               # use-mobile
-    lib/                 # api.ts (REST + WS hooks), params-store, types, utils, chart-indicators
-    routes/              # index, signals, analytics, portfolio, settings (file-based)
-    main.tsx, styles.css
-  public/                # ss-neural-logo.jpg, favicon *.png
-
-backend/                 # FastAPI + pandas/numpy — strategy engine & data live here
-  pyproject.toml
-  app/
-    main.py              # FastAPI app, CORS (5173 + 3000), router registration, lifespan
-    config.py            # BINANCE_REST, CORS origins
-    api/                 # market.py, signals.py, analytics.py, outcomes.py (REST)
-    services/            # binance.py (httpx), indicators.py, strategy.py (port), ml.py (placeholder)
-    models/              # schemas.py (Pydantic v2)
-    ws/                  # broadcaster.py — /ws relay to upstream combined Binance stream
-  tests/                 # test_indicators.py, test_strategy.py (pytest: 12 pass)
-  .venv/                 # created by user via `python -m venv .venv`
-
-bot-strat-central/       # legacy Lovable/SSR app — backup, untouched, delete later
-memory-bank/             # moved to repo root; updated for the split
-README.md                # repo root README explaining both halves + strategy + run steps
+```text
+Browser (Vite: 5173)
+   | REST + WebSocket
+   v
+FastAPI backend (8000) ---- Binance public REST / WebSocket
+   |
+   | ML_API_URL (default http://localhost:8001)
+   v
+LSTM prediction API (8001) ---- Binance public REST
 ```
 
-## The API contract (frontend ← backend)
-| Method | Path | Returns |
-|---|---|---|
-| GET | `/api/market/klines` | `Kline[]` (time in unix seconds) |
-| GET | `/api/market/ticker` | `Ticker24h` |
-| GET | `/api/market/tickers` | `Ticker24h[]` |
-| GET | `/api/market/depth` | `{bids, asks}` |
-| GET | `/api/signals` | `{signals, latest, snapshot, recent}` |
-| GET | `/api/analytics` | `{summary, perSymbol:[{symbol, summary, tradesCount, result:{totalReturnPct, sharpe, maxDrawdownPct, winRate, trades, equity}}], trades:BacktestTrade[]}` |
-| GET | `/api/outcomes` | `{trades, resolved, open}` |
-| WS  | `/ws?streams=...` | relays Binance upstream kline/ticker/depth frames |
+The browser uses the backend as its API boundary. The separate TensorFlow
+process avoids adding a large ML runtime to the ordinary backend. Start the
+backend and model API independently; the backend's other routes remain
+available when the model service is offline.
 
-StrategyParams overrides are sent as query params (emaFast, emaSlow,
-rsiPeriod, atrPeriod, atrStopMult, rrRatio, rsiLower, rsiUpper,
-minConfidence) on the three strategy endpoints. The backend's
-`params_from_query()` falls back to DEFAULT_PARAMS for any missing.
+## Repository layout
 
-## Type contract — pin alignment
-Frontend TS (`frontend/src/lib/types.ts`) ↔ Backend Pydantic
-(`backend/app/models/schemas.py`). Backend serialises NaN → null via a
-`sanitize()` helper so the frontend's `Number.isNaN` checks (and JSON
-parsing) keep working the way they did in the TS engine.
+```text
+frontend/                 React 19 + Vite dashboard
+  src/components/         Cards, charts, navigation, MLPredictionCard
+  src/lib/                REST/WebSocket clients, shared types, param store
+  src/routes/             Home, Signals, Analytics, Converter, Portfolio, Settings
+backend/                  FastAPI app and service layer
+  app/api/                 HTTP routes
+  app/services/            Binance, indicators, strategy, paper trade, ML proxy
+  app/ws/                  Binance WebSocket relay
+ML_Model/api/              Standalone LSTM service and retraining workflow
+memory-bank/               Project documentation
+```
 
-## What stayed identical
-- All UI components, palette, hero, sidebar, logo placement, toast layer,
-  TradeOutcomes feed.
-- All Recharts visualisations on `/analytics` (they consume the same
-  `BacktestTrade[]` and `StrategySummary` shapes).
-- The candlestick chart + EMA overlays + signal markers + TP/SL price
-  lines (EMA computed locally in `lib/chart-indicators.ts` — display
-  utility only, NOT strategy logic; the strategy is backend-only).
-- The 5 routes and pathnames (/, /signals, /analytics, /portfolio,
-  /settings).
-- The strategy *scheme* (rules, R:R, ATR multipliers) — only the
-  implementation language changed from TS → Python pandas/numpy.
-- Backend: 12 pytest tests pass; math parity confirmed against the
-  legacy TS engine on synthetic + live BTC/1h data.
+## API contract
 
-## What changed behaviorally
-- Dropping SSR: entry is `index.html` + `main.tsx`; no `__root.tsx` shell.
-- **Chart, ticker, and order book are real-time** via the backend WS
-  relay (`/ws`). `frontend/src/lib/ws.ts` exposes `useKlineStream`,
-  `useTickerStream`, `useDepthStream`, `useManyTickerStream`. Each seeds
-  from REST on mount (immediate paint), then switches to WS updates
-  (kline forming candle updates live; ticker ~1/sec; depth every 100ms).
-  Strategy analytics and outcomes still poll REST (60-90s) since they
-  are backtest recomputations, not tick data.
-- The Settings strategy-param store still lives on the frontend
-  (`params-store.ts`, localStorage key `ssneural.strategyParams.v1`) and
-  is forwarded as query params to the backend, which honours overrides.
+### Backend (port 8000)
 
-## Validation done this session
-- Frontend: `npx tsc --noEmit` clean; `npx vite build` → built (single
-  ~979 kB JS bundle, ~33 kB CSS).
-- Backend: 12 pytest tests pass; OpenAPI registers all 7 REST endpoints
-  + `/ws` APIWebSocketRoute; backtest maths parity verified against the
-  legacy TS engine on synthetic and live BTC/1h data.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/market/klines`, `/ticker`, `/tickers`, `/depth` | Binance market data |
+| GET | `/api/signals` | Rule-based signals, latest signal and snapshot |
+| GET | `/api/analytics` | Backtest summaries, per-symbol reports and trade ledger |
+| GET | `/api/outcomes` | Rolling-window open/resolved outcomes |
+| GET | `/api/trades` | Persistent paper-trade history from SQLite |
+| GET | `/api/trades/summary` | Persistent trade counts and win rate |
+| GET | `/api/converter/rates` | Current fiat and crypto rates |
+| GET | `/api/converter/currencies` | Supported currency list |
+| GET | `/api/ml/predict` | Cached proxy to next-hour LSTM prediction |
+| GET | `/api/ml/health` | Predictor reachability and model status |
+| GET | `/api/ml/model_info` | Predictor metadata |
+| WS | `/ws?streams=...` | Binance combined kline/ticker/depth relay |
 
-## Next-step candidates
-- Wire `/ws` relay into the chart/ticker/depth hooks (replace polling).
-- Live order execution (signed Binance REST, HMAC SHA256, order-manager,
-  wire the Settings "Auto-execute" toggle + API keys).
-- Replace `services/ml.py` placeholder with an actual trained model —
-  `predict()` is the plug point.
-- Replace illustrative `StrategiesCard` / `RadialActivityCard` with real
-  per-strategy stats once a second strategy is added.
-- Generate TS types from `openapi.json` (optional, prevents drift).
-- Delete `bot-strat-central/` once parity is verified live.
+Strategy parameter query overrides apply only to rule-based strategy endpoints.
+The ML model is BTCUSDT 1h only and has its own features and configuration.
+
+### Model API (port 8001)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Model service/load status |
+| GET | `/model_info` | Production model metadata and disclaimer |
+| GET | `/predict` | BTCUSDT next-hour direction from closed candles |
+
+The predictor emits `UP` or `DOWN`, probabilities, confidence-threshold status,
+regime and metadata. It may return `NO_SIGNAL` when neither direction meets
+the current threshold. It does not emit a return forecast or target price.
+
+## Current model / strategy separation
+
+- The rule engine uses EMA crossover with RSI/MACD confirmation and ATR-based
+  risk levels; backtests and simulated trade management use this strategy.
+- The production model is an LSTM using 48 hourly steps and 35 features. It
+  serves prediction display only.
+- Current recorded validation balanced accuracy is about 52.98%, and the 0.55
+  confidence threshold is provisional. The model is research-only, not a
+  demonstrated profitable strategy.
+- The paper-trade manager stores simulated open/closed trades in SQLite. It
+  does not send exchange orders.
+
+## WebSocket message shape
+
+Frontend clients connect to
+`ws://localhost:8000/ws?streams=kline:btcusdt:1h,ticker:btcusdt,depth:btcusdt:20`.
+Relayed frames use `{"stream":"kline|ticker|depth","symbol":"BTCUSDT","data":{...}}`.
+The Binance payload is passed through for frontend normalization.
+
+## Local development
+
+Run the backend from `backend/`, the frontend from `frontend/`, and (if using
+the prediction card) the model service from `ML_Model/api/`. The Vite dev
+server proxies `/api` and `/ws` to port 8000. Detailed commands live in the
+root, backend and model-service READMEs.
