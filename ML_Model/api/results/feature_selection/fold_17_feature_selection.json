@@ -1,0 +1,1263 @@
+{
+  "stage": 7,
+  "fold": 17,
+  "method": "mutual_information_classif",
+  "random_seed": 42,
+  "feature_counts": [
+    5,
+    10,
+    15,
+    20
+  ],
+  "training_rows": 49567,
+  "validation_rows": 2135,
+  "test_rows": 2207,
+  "all_features_baseline": [
+    "return_1h",
+    "return_3h",
+    "return_6h",
+    "return_12h",
+    "return_24h",
+    "rsi_14",
+    "macd_pct",
+    "macd_signal_pct",
+    "macd_hist_pct",
+    "close_sma_10_dist",
+    "close_ema_10_dist",
+    "close_sma_20_dist",
+    "close_ema_20_dist",
+    "close_sma_50_dist",
+    "close_ema_50_dist",
+    "close_sma_200_dist",
+    "close_ema_200_dist",
+    "ema_50_200_spread",
+    "volatility_6h",
+    "volatility_24h",
+    "volatility_72h",
+    "atr_14_pct",
+    "bollinger_width_20",
+    "bollinger_position_20",
+    "relative_volume_24h",
+    "volume_change_1h",
+    "relative_trades_24h",
+    "taker_buy_ratio",
+    "taker_buy_imbalance",
+    "average_trade_size",
+    "candle_body_pct",
+    "candle_range_pct",
+    "upper_wick_ratio",
+    "lower_wick_ratio",
+    "close_location"
+  ],
+  "fixed": {
+    "ranking_all_35": [
+      {
+        "rank": 1,
+        "feature": "close_sma_20_dist",
+        "mi_score": 0.005752999005583792
+      },
+      {
+        "rank": 2,
+        "feature": "rsi_14",
+        "mi_score": 0.005299007032101066
+      },
+      {
+        "rank": 3,
+        "feature": "volatility_6h",
+        "mi_score": 0.004780189059905293
+      },
+      {
+        "rank": 4,
+        "feature": "return_6h",
+        "mi_score": 0.004480786782769419
+      },
+      {
+        "rank": 5,
+        "feature": "volatility_24h",
+        "mi_score": 0.00435457741333245
+      },
+      {
+        "rank": 6,
+        "feature": "macd_pct",
+        "mi_score": 0.004338355655623127
+      },
+      {
+        "rank": 7,
+        "feature": "relative_volume_24h",
+        "mi_score": 0.003433391903974181
+      },
+      {
+        "rank": 8,
+        "feature": "candle_body_pct",
+        "mi_score": 0.0026855062423631892
+      },
+      {
+        "rank": 9,
+        "feature": "close_sma_10_dist",
+        "mi_score": 0.0023313326694458514
+      },
+      {
+        "rank": 10,
+        "feature": "lower_wick_ratio",
+        "mi_score": 0.0022204116220767567
+      },
+      {
+        "rank": 11,
+        "feature": "bollinger_position_20",
+        "mi_score": 0.0021799931003303463
+      },
+      {
+        "rank": 12,
+        "feature": "return_24h",
+        "mi_score": 0.002175835209509591
+      },
+      {
+        "rank": 13,
+        "feature": "candle_range_pct",
+        "mi_score": 0.0021332900725066217
+      },
+      {
+        "rank": 14,
+        "feature": "close_ema_20_dist",
+        "mi_score": 0.0019309489477170594
+      },
+      {
+        "rank": 15,
+        "feature": "return_3h",
+        "mi_score": 0.0018123337948994234
+      },
+      {
+        "rank": 16,
+        "feature": "return_12h",
+        "mi_score": 0.0017835650971889105
+      },
+      {
+        "rank": 17,
+        "feature": "close_sma_200_dist",
+        "mi_score": 0.0011751418958991788
+      },
+      {
+        "rank": 18,
+        "feature": "taker_buy_imbalance",
+        "mi_score": 0.0010332259684111555
+      },
+      {
+        "rank": 19,
+        "feature": "taker_buy_ratio",
+        "mi_score": 0.0010332259684111555
+      },
+      {
+        "rank": 20,
+        "feature": "relative_trades_24h",
+        "mi_score": 0.0008846362734633573
+      },
+      {
+        "rank": 21,
+        "feature": "close_sma_50_dist",
+        "mi_score": 0.0004021192501919568
+      },
+      {
+        "rank": 22,
+        "feature": "return_1h",
+        "mi_score": 0.00020680916529269844
+      },
+      {
+        "rank": 23,
+        "feature": "macd_signal_pct",
+        "mi_score": 0.00010380694441636251
+      },
+      {
+        "rank": 24,
+        "feature": "atr_14_pct",
+        "mi_score": 4.713887574903097e-05
+      },
+      {
+        "rank": 25,
+        "feature": "average_trade_size",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 26,
+        "feature": "bollinger_width_20",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 27,
+        "feature": "close_ema_10_dist",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 28,
+        "feature": "close_ema_200_dist",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 29,
+        "feature": "close_ema_50_dist",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 30,
+        "feature": "close_location",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 31,
+        "feature": "ema_50_200_spread",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 32,
+        "feature": "macd_hist_pct",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 33,
+        "feature": "upper_wick_ratio",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 34,
+        "feature": "volatility_72h",
+        "mi_score": 0.0
+      },
+      {
+        "rank": 35,
+        "feature": "volume_change_1h",
+        "mi_score": 0.0
+      }
+    ],
+    "top_k_sets": {
+      "5": [
+        "close_sma_20_dist",
+        "rsi_14",
+        "volatility_6h",
+        "return_6h",
+        "volatility_24h"
+      ],
+      "10": [
+        "close_sma_20_dist",
+        "rsi_14",
+        "volatility_6h",
+        "return_6h",
+        "volatility_24h",
+        "macd_pct",
+        "relative_volume_24h",
+        "candle_body_pct",
+        "close_sma_10_dist",
+        "lower_wick_ratio"
+      ],
+      "15": [
+        "close_sma_20_dist",
+        "rsi_14",
+        "volatility_6h",
+        "return_6h",
+        "volatility_24h",
+        "macd_pct",
+        "relative_volume_24h",
+        "candle_body_pct",
+        "close_sma_10_dist",
+        "lower_wick_ratio",
+        "bollinger_position_20",
+        "return_24h",
+        "candle_range_pct",
+        "close_ema_20_dist",
+        "return_3h"
+      ],
+      "20": [
+        "close_sma_20_dist",
+        "rsi_14",
+        "volatility_6h",
+        "return_6h",
+        "volatility_24h",
+        "macd_pct",
+        "relative_volume_24h",
+        "candle_body_pct",
+        "close_sma_10_dist",
+        "lower_wick_ratio",
+        "bollinger_position_20",
+        "return_24h",
+        "candle_range_pct",
+        "close_ema_20_dist",
+        "return_3h",
+        "return_12h",
+        "close_sma_200_dist",
+        "taker_buy_imbalance",
+        "taker_buy_ratio",
+        "relative_trades_24h"
+      ]
+    }
+  },
+  "regime_aware": {
+    "Bear_LowVol": {
+      "regime_id": 0,
+      "training_rows": 16279,
+      "selection_method": "regime_training_MI",
+      "ranking_all_35": [
+        {
+          "rank": 1,
+          "feature": "candle_range_pct",
+          "mi_score": 0.007510336911889626
+        },
+        {
+          "rank": 2,
+          "feature": "close_sma_20_dist",
+          "mi_score": 0.007229828813972716
+        },
+        {
+          "rank": 3,
+          "feature": "volatility_24h",
+          "mi_score": 0.006368255966116454
+        },
+        {
+          "rank": 4,
+          "feature": "close_sma_10_dist",
+          "mi_score": 0.005612631960589587
+        },
+        {
+          "rank": 5,
+          "feature": "ema_50_200_spread",
+          "mi_score": 0.0052566036904708735
+        },
+        {
+          "rank": 6,
+          "feature": "macd_signal_pct",
+          "mi_score": 0.004979817615397009
+        },
+        {
+          "rank": 7,
+          "feature": "close_location",
+          "mi_score": 0.004791608145660264
+        },
+        {
+          "rank": 8,
+          "feature": "return_6h",
+          "mi_score": 0.004349932750227659
+        },
+        {
+          "rank": 9,
+          "feature": "close_ema_50_dist",
+          "mi_score": 0.0029332866951177206
+        },
+        {
+          "rank": 10,
+          "feature": "rsi_14",
+          "mi_score": 0.0027988391469777607
+        },
+        {
+          "rank": 11,
+          "feature": "taker_buy_imbalance",
+          "mi_score": 0.0020894405239997305
+        },
+        {
+          "rank": 12,
+          "feature": "taker_buy_ratio",
+          "mi_score": 0.0020894405239997305
+        },
+        {
+          "rank": 13,
+          "feature": "close_ema_20_dist",
+          "mi_score": 0.0018476713154127467
+        },
+        {
+          "rank": 14,
+          "feature": "return_12h",
+          "mi_score": 0.0017810796886885694
+        },
+        {
+          "rank": 15,
+          "feature": "volatility_72h",
+          "mi_score": 0.0009714674726819528
+        },
+        {
+          "rank": 16,
+          "feature": "return_24h",
+          "mi_score": 0.0008352572374268341
+        },
+        {
+          "rank": 17,
+          "feature": "volume_change_1h",
+          "mi_score": 0.000568933431340124
+        },
+        {
+          "rank": 18,
+          "feature": "close_ema_10_dist",
+          "mi_score": 0.0003153620275504476
+        },
+        {
+          "rank": 19,
+          "feature": "atr_14_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 20,
+          "feature": "average_trade_size",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 21,
+          "feature": "bollinger_position_20",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 22,
+          "feature": "bollinger_width_20",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 23,
+          "feature": "candle_body_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 24,
+          "feature": "close_ema_200_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 25,
+          "feature": "close_sma_200_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 26,
+          "feature": "close_sma_50_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 27,
+          "feature": "lower_wick_ratio",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 28,
+          "feature": "macd_hist_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 29,
+          "feature": "macd_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 30,
+          "feature": "relative_trades_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 31,
+          "feature": "relative_volume_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 32,
+          "feature": "return_1h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 33,
+          "feature": "return_3h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 34,
+          "feature": "upper_wick_ratio",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 35,
+          "feature": "volatility_6h",
+          "mi_score": 0.0
+        }
+      ],
+      "top_k_sets": {
+        "5": [
+          "candle_range_pct",
+          "close_sma_20_dist",
+          "volatility_24h",
+          "close_sma_10_dist",
+          "ema_50_200_spread"
+        ],
+        "10": [
+          "candle_range_pct",
+          "close_sma_20_dist",
+          "volatility_24h",
+          "close_sma_10_dist",
+          "ema_50_200_spread",
+          "macd_signal_pct",
+          "close_location",
+          "return_6h",
+          "close_ema_50_dist",
+          "rsi_14"
+        ],
+        "15": [
+          "candle_range_pct",
+          "close_sma_20_dist",
+          "volatility_24h",
+          "close_sma_10_dist",
+          "ema_50_200_spread",
+          "macd_signal_pct",
+          "close_location",
+          "return_6h",
+          "close_ema_50_dist",
+          "rsi_14",
+          "taker_buy_imbalance",
+          "taker_buy_ratio",
+          "close_ema_20_dist",
+          "return_12h",
+          "volatility_72h"
+        ],
+        "20": [
+          "candle_range_pct",
+          "close_sma_20_dist",
+          "volatility_24h",
+          "close_sma_10_dist",
+          "ema_50_200_spread",
+          "macd_signal_pct",
+          "close_location",
+          "return_6h",
+          "close_ema_50_dist",
+          "rsi_14",
+          "taker_buy_imbalance",
+          "taker_buy_ratio",
+          "close_ema_20_dist",
+          "return_12h",
+          "volatility_72h",
+          "return_24h",
+          "volume_change_1h",
+          "close_ema_10_dist",
+          "atr_14_pct",
+          "average_trade_size"
+        ]
+      }
+    },
+    "Bear_HighVol": {
+      "regime_id": 1,
+      "training_rows": 6877,
+      "selection_method": "regime_training_MI",
+      "ranking_all_35": [
+        {
+          "rank": 1,
+          "feature": "volatility_24h",
+          "mi_score": 0.015183908877518082
+        },
+        {
+          "rank": 2,
+          "feature": "macd_pct",
+          "mi_score": 0.014016687205949063
+        },
+        {
+          "rank": 3,
+          "feature": "close_sma_20_dist",
+          "mi_score": 0.01306547339383135
+        },
+        {
+          "rank": 4,
+          "feature": "close_location",
+          "mi_score": 0.010418828305658545
+        },
+        {
+          "rank": 5,
+          "feature": "return_6h",
+          "mi_score": 0.009301908624147703
+        },
+        {
+          "rank": 6,
+          "feature": "close_ema_200_dist",
+          "mi_score": 0.00820139342920534
+        },
+        {
+          "rank": 7,
+          "feature": "ema_50_200_spread",
+          "mi_score": 0.007888378990485112
+        },
+        {
+          "rank": 8,
+          "feature": "bollinger_width_20",
+          "mi_score": 0.00617948219273301
+        },
+        {
+          "rank": 9,
+          "feature": "close_ema_10_dist",
+          "mi_score": 0.004579755078767622
+        },
+        {
+          "rank": 10,
+          "feature": "upper_wick_ratio",
+          "mi_score": 0.003474173493943633
+        },
+        {
+          "rank": 11,
+          "feature": "taker_buy_imbalance",
+          "mi_score": 0.0030887507879475695
+        },
+        {
+          "rank": 12,
+          "feature": "taker_buy_ratio",
+          "mi_score": 0.0030887507879475695
+        },
+        {
+          "rank": 13,
+          "feature": "volatility_6h",
+          "mi_score": 0.0030524551377408837
+        },
+        {
+          "rank": 14,
+          "feature": "lower_wick_ratio",
+          "mi_score": 0.002193238340250314
+        },
+        {
+          "rank": 15,
+          "feature": "atr_14_pct",
+          "mi_score": 0.001623170544008623
+        },
+        {
+          "rank": 16,
+          "feature": "candle_body_pct",
+          "mi_score": 0.0008803403790034192
+        },
+        {
+          "rank": 17,
+          "feature": "average_trade_size",
+          "mi_score": 0.0005362789945115853
+        },
+        {
+          "rank": 18,
+          "feature": "candle_range_pct",
+          "mi_score": 0.0005110084509174495
+        },
+        {
+          "rank": 19,
+          "feature": "bollinger_position_20",
+          "mi_score": 0.00036325921911095627
+        },
+        {
+          "rank": 20,
+          "feature": "return_1h",
+          "mi_score": 6.273312574478496e-05
+        },
+        {
+          "rank": 21,
+          "feature": "close_ema_20_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 22,
+          "feature": "close_ema_50_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 23,
+          "feature": "close_sma_10_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 24,
+          "feature": "close_sma_200_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 25,
+          "feature": "close_sma_50_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 26,
+          "feature": "macd_hist_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 27,
+          "feature": "macd_signal_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 28,
+          "feature": "relative_trades_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 29,
+          "feature": "relative_volume_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 30,
+          "feature": "return_12h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 31,
+          "feature": "return_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 32,
+          "feature": "return_3h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 33,
+          "feature": "rsi_14",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 34,
+          "feature": "volatility_72h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 35,
+          "feature": "volume_change_1h",
+          "mi_score": 0.0
+        }
+      ],
+      "top_k_sets": {
+        "5": [
+          "volatility_24h",
+          "macd_pct",
+          "close_sma_20_dist",
+          "close_location",
+          "return_6h"
+        ],
+        "10": [
+          "volatility_24h",
+          "macd_pct",
+          "close_sma_20_dist",
+          "close_location",
+          "return_6h",
+          "close_ema_200_dist",
+          "ema_50_200_spread",
+          "bollinger_width_20",
+          "close_ema_10_dist",
+          "upper_wick_ratio"
+        ],
+        "15": [
+          "volatility_24h",
+          "macd_pct",
+          "close_sma_20_dist",
+          "close_location",
+          "return_6h",
+          "close_ema_200_dist",
+          "ema_50_200_spread",
+          "bollinger_width_20",
+          "close_ema_10_dist",
+          "upper_wick_ratio",
+          "taker_buy_imbalance",
+          "taker_buy_ratio",
+          "volatility_6h",
+          "lower_wick_ratio",
+          "atr_14_pct"
+        ],
+        "20": [
+          "volatility_24h",
+          "macd_pct",
+          "close_sma_20_dist",
+          "close_location",
+          "return_6h",
+          "close_ema_200_dist",
+          "ema_50_200_spread",
+          "bollinger_width_20",
+          "close_ema_10_dist",
+          "upper_wick_ratio",
+          "taker_buy_imbalance",
+          "taker_buy_ratio",
+          "volatility_6h",
+          "lower_wick_ratio",
+          "atr_14_pct",
+          "candle_body_pct",
+          "average_trade_size",
+          "candle_range_pct",
+          "bollinger_position_20",
+          "return_1h"
+        ]
+      }
+    },
+    "Bull_LowVol": {
+      "regime_id": 2,
+      "training_rows": 20896,
+      "selection_method": "regime_training_MI",
+      "ranking_all_35": [
+        {
+          "rank": 1,
+          "feature": "close_ema_20_dist",
+          "mi_score": 0.008782933792881087
+        },
+        {
+          "rank": 2,
+          "feature": "candle_body_pct",
+          "mi_score": 0.007269428690044766
+        },
+        {
+          "rank": 3,
+          "feature": "close_sma_20_dist",
+          "mi_score": 0.00646558409226583
+        },
+        {
+          "rank": 4,
+          "feature": "close_sma_10_dist",
+          "mi_score": 0.005362761388505222
+        },
+        {
+          "rank": 5,
+          "feature": "macd_hist_pct",
+          "mi_score": 0.00521039004317192
+        },
+        {
+          "rank": 6,
+          "feature": "close_location",
+          "mi_score": 0.0045363738754113925
+        },
+        {
+          "rank": 7,
+          "feature": "relative_trades_24h",
+          "mi_score": 0.0036138108727479246
+        },
+        {
+          "rank": 8,
+          "feature": "relative_volume_24h",
+          "mi_score": 0.00327242785721249
+        },
+        {
+          "rank": 9,
+          "feature": "return_24h",
+          "mi_score": 0.003157091927997735
+        },
+        {
+          "rank": 10,
+          "feature": "return_12h",
+          "mi_score": 0.0030236246762542773
+        },
+        {
+          "rank": 11,
+          "feature": "return_1h",
+          "mi_score": 0.002974934979310895
+        },
+        {
+          "rank": 12,
+          "feature": "lower_wick_ratio",
+          "mi_score": 0.0028360769793029927
+        },
+        {
+          "rank": 13,
+          "feature": "rsi_14",
+          "mi_score": 0.0027989219174735513
+        },
+        {
+          "rank": 14,
+          "feature": "taker_buy_imbalance",
+          "mi_score": 0.0025235954054709797
+        },
+        {
+          "rank": 15,
+          "feature": "taker_buy_ratio",
+          "mi_score": 0.0025235954054709797
+        },
+        {
+          "rank": 16,
+          "feature": "bollinger_position_20",
+          "mi_score": 0.0023753382609041918
+        },
+        {
+          "rank": 17,
+          "feature": "close_sma_200_dist",
+          "mi_score": 0.0018928368974440168
+        },
+        {
+          "rank": 18,
+          "feature": "close_ema_200_dist",
+          "mi_score": 0.0013888167053313083
+        },
+        {
+          "rank": 19,
+          "feature": "volume_change_1h",
+          "mi_score": 0.0009431009324578632
+        },
+        {
+          "rank": 20,
+          "feature": "macd_pct",
+          "mi_score": 0.0008857585287664893
+        },
+        {
+          "rank": 21,
+          "feature": "close_ema_50_dist",
+          "mi_score": 0.00022684345498902303
+        },
+        {
+          "rank": 22,
+          "feature": "atr_14_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 23,
+          "feature": "average_trade_size",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 24,
+          "feature": "bollinger_width_20",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 25,
+          "feature": "candle_range_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 26,
+          "feature": "close_ema_10_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 27,
+          "feature": "close_sma_50_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 28,
+          "feature": "ema_50_200_spread",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 29,
+          "feature": "macd_signal_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 30,
+          "feature": "return_3h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 31,
+          "feature": "return_6h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 32,
+          "feature": "upper_wick_ratio",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 33,
+          "feature": "volatility_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 34,
+          "feature": "volatility_6h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 35,
+          "feature": "volatility_72h",
+          "mi_score": 0.0
+        }
+      ],
+      "top_k_sets": {
+        "5": [
+          "close_ema_20_dist",
+          "candle_body_pct",
+          "close_sma_20_dist",
+          "close_sma_10_dist",
+          "macd_hist_pct"
+        ],
+        "10": [
+          "close_ema_20_dist",
+          "candle_body_pct",
+          "close_sma_20_dist",
+          "close_sma_10_dist",
+          "macd_hist_pct",
+          "close_location",
+          "relative_trades_24h",
+          "relative_volume_24h",
+          "return_24h",
+          "return_12h"
+        ],
+        "15": [
+          "close_ema_20_dist",
+          "candle_body_pct",
+          "close_sma_20_dist",
+          "close_sma_10_dist",
+          "macd_hist_pct",
+          "close_location",
+          "relative_trades_24h",
+          "relative_volume_24h",
+          "return_24h",
+          "return_12h",
+          "return_1h",
+          "lower_wick_ratio",
+          "rsi_14",
+          "taker_buy_imbalance",
+          "taker_buy_ratio"
+        ],
+        "20": [
+          "close_ema_20_dist",
+          "candle_body_pct",
+          "close_sma_20_dist",
+          "close_sma_10_dist",
+          "macd_hist_pct",
+          "close_location",
+          "relative_trades_24h",
+          "relative_volume_24h",
+          "return_24h",
+          "return_12h",
+          "return_1h",
+          "lower_wick_ratio",
+          "rsi_14",
+          "taker_buy_imbalance",
+          "taker_buy_ratio",
+          "bollinger_position_20",
+          "close_sma_200_dist",
+          "close_ema_200_dist",
+          "volume_change_1h",
+          "macd_pct"
+        ]
+      }
+    },
+    "Bull_HighVol": {
+      "regime_id": 3,
+      "training_rows": 5515,
+      "selection_method": "regime_training_MI",
+      "ranking_all_35": [
+        {
+          "rank": 1,
+          "feature": "rsi_14",
+          "mi_score": 0.01390085850588818
+        },
+        {
+          "rank": 2,
+          "feature": "return_1h",
+          "mi_score": 0.01324522572317588
+        },
+        {
+          "rank": 3,
+          "feature": "relative_trades_24h",
+          "mi_score": 0.012725283270795806
+        },
+        {
+          "rank": 4,
+          "feature": "close_sma_200_dist",
+          "mi_score": 0.00913064157437593
+        },
+        {
+          "rank": 5,
+          "feature": "relative_volume_24h",
+          "mi_score": 0.008807995027266813
+        },
+        {
+          "rank": 6,
+          "feature": "close_ema_10_dist",
+          "mi_score": 0.007367978418215015
+        },
+        {
+          "rank": 7,
+          "feature": "bollinger_position_20",
+          "mi_score": 0.0060215164875079275
+        },
+        {
+          "rank": 8,
+          "feature": "close_sma_10_dist",
+          "mi_score": 0.004713223556560564
+        },
+        {
+          "rank": 9,
+          "feature": "close_sma_20_dist",
+          "mi_score": 0.00348086402444836
+        },
+        {
+          "rank": 10,
+          "feature": "close_location",
+          "mi_score": 0.003459580711505428
+        },
+        {
+          "rank": 11,
+          "feature": "candle_body_pct",
+          "mi_score": 0.002422840845189622
+        },
+        {
+          "rank": 12,
+          "feature": "close_ema_20_dist",
+          "mi_score": 0.001761069059654785
+        },
+        {
+          "rank": 13,
+          "feature": "return_6h",
+          "mi_score": 0.0013005094044959975
+        },
+        {
+          "rank": 14,
+          "feature": "atr_14_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 15,
+          "feature": "average_trade_size",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 16,
+          "feature": "bollinger_width_20",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 17,
+          "feature": "candle_range_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 18,
+          "feature": "close_ema_200_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 19,
+          "feature": "close_ema_50_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 20,
+          "feature": "close_sma_50_dist",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 21,
+          "feature": "ema_50_200_spread",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 22,
+          "feature": "lower_wick_ratio",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 23,
+          "feature": "macd_hist_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 24,
+          "feature": "macd_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 25,
+          "feature": "macd_signal_pct",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 26,
+          "feature": "return_12h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 27,
+          "feature": "return_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 28,
+          "feature": "return_3h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 29,
+          "feature": "taker_buy_imbalance",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 30,
+          "feature": "taker_buy_ratio",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 31,
+          "feature": "upper_wick_ratio",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 32,
+          "feature": "volatility_24h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 33,
+          "feature": "volatility_6h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 34,
+          "feature": "volatility_72h",
+          "mi_score": 0.0
+        },
+        {
+          "rank": 35,
+          "feature": "volume_change_1h",
+          "mi_score": 0.0
+        }
+      ],
+      "top_k_sets": {
+        "5": [
+          "rsi_14",
+          "return_1h",
+          "relative_trades_24h",
+          "close_sma_200_dist",
+          "relative_volume_24h"
+        ],
+        "10": [
+          "rsi_14",
+          "return_1h",
+          "relative_trades_24h",
+          "close_sma_200_dist",
+          "relative_volume_24h",
+          "close_ema_10_dist",
+          "bollinger_position_20",
+          "close_sma_10_dist",
+          "close_sma_20_dist",
+          "close_location"
+        ],
+        "15": [
+          "rsi_14",
+          "return_1h",
+          "relative_trades_24h",
+          "close_sma_200_dist",
+          "relative_volume_24h",
+          "close_ema_10_dist",
+          "bollinger_position_20",
+          "close_sma_10_dist",
+          "close_sma_20_dist",
+          "close_location",
+          "candle_body_pct",
+          "close_ema_20_dist",
+          "return_6h",
+          "atr_14_pct",
+          "average_trade_size"
+        ],
+        "20": [
+          "rsi_14",
+          "return_1h",
+          "relative_trades_24h",
+          "close_sma_200_dist",
+          "relative_volume_24h",
+          "close_ema_10_dist",
+          "bollinger_position_20",
+          "close_sma_10_dist",
+          "close_sma_20_dist",
+          "close_location",
+          "candle_body_pct",
+          "close_ema_20_dist",
+          "return_6h",
+          "atr_14_pct",
+          "average_trade_size",
+          "bollinger_width_20",
+          "candle_range_pct",
+          "close_ema_200_dist",
+          "close_ema_50_dist",
+          "close_sma_50_dist"
+        ]
+      }
+    }
+  },
+  "leakage_rule": "MI rankings use training data only. Validation and test targets are not used for feature selection.",
+  "note": "Stage 8 will compare different feature counts using validation data."
+}

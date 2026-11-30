@@ -1,0 +1,39 @@
+[project]
+name = "ss-neural-backend"
+version = "0.1.0"
+description = "SS Neural — Python backend: strategy engine, Binance data, analytics, real-time relay."
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.111",
+  "uvicorn[standard]>=0.30",
+  "httpx>=0.27",
+  "websockets>=12.0",
+  "pydantic>=2.7",
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "scikit-learn>=1.5",
+]
+
+# Only the app/ folder is Python code. Without this, setuptools also finds
+# data/ (the trade store) and refuses to build: "Multiple top-level packages".
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+  "ruff>=0.5",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
