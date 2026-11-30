@@ -10,6 +10,8 @@ import type {
   StrategyParams,
   MLPrediction,
   MLHealth,
+  MLHistoryItem,
+  MLPerformance,
 } from "./types";
 
 // In dev, Vite proxies `/api` and `/ws` to http://localhost:8000 (see vite.config.ts).
@@ -189,6 +191,22 @@ export const fetchMLHealth = () => getJSON<MLHealth>(`/api/ml/health`);
  */
 export function usePrediction(intervalMs = 60_000) {
   return usePoll(() => fetchPrediction(), [], intervalMs);
+}
+
+export const fetchMLHistory = (limit = 24) =>
+  getJSON<MLHistoryItem[]>(`/api/ml/history?limit=${limit}`);
+
+export const fetchMLPerformance = () =>
+  getJSON<MLPerformance>(`/api/ml/performance`);
+
+/** Recent predictions with their outcome (✓ / ✗ / pending). */
+export function useMLHistory(limit = 24, intervalMs = 60_000) {
+  return usePoll(() => fetchMLHistory(limit), [limit], intervalMs);
+}
+
+/** Live accuracy stats; they only change hourly, so poll every 5 min. */
+export function useMLPerformance(intervalMs = 300_000) {
+  return usePoll(() => fetchMLPerformance(), [], intervalMs);
 }
 
 /* ---------- Polling hooks ---------- */

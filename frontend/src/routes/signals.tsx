@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { TopNav } from "@/components/TopNav";
 import { MLPredictionCard } from "@/components/MLPredictionCard";
+import { MLPerformanceCard } from "@/components/MLPerformanceCard";
 import { useSignals, fetchSignals } from "@/lib/api";
 import { useStrategyParams } from "@/lib/params-store";
 
@@ -61,6 +62,11 @@ function SignalsPage() {
           {/* LSTM next-hour prediction (BTC/USDT 1h only) */}
           <div className="lg:col-span-12">
             <MLPredictionCard />
+          </div>
+
+          {/* Live accuracy: each prediction checked against the next candle */}
+          <div className="lg:col-span-12">
+            <MLPerformanceCard />
           </div>
 
           <div className="card-surface card-in lg:col-span-12">

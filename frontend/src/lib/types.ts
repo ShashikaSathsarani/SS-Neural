@@ -172,3 +172,65 @@ export interface MLHealth {
   model_trained_on?: string;
   detail?: string;
 }
+
+// Live evaluation of the ML model (backend /api/ml/history, /api/ml/performance)
+export interface MLHistoryItem {
+  candle_time: number; // unix seconds, open time of the predicted-from candle
+  candle_time_iso: string;
+  close_price: number;
+  prob_up: number;
+  prediction: MLDirection;
+  signal: MLSignal;
+  regime: MLRegime | null;
+  status: "PENDING" | "RESOLVED" | "EXPIRED";
+  next_close: number | null;
+  actual: MLDirection | null;
+  correct: boolean | null;
+}
+
+export interface MLWindowStats {
+  n: number;
+  accuracy: number | null;
+  accuracy_std_error: number | null;
+  balanced_accuracy: number | null;
+  actual_up_rate: number | null;
+  baseline_always_up: number | null;
+  baseline_majority: number | null;
+  signals: {
+    n: number;
+    coverage: number | null;
+    accuracy: number | null;
+    balanced_accuracy: number | null;
+  };
+  brier_score: number | null;
+  confusion: { tp: number; tn: number; fp: number; fn: number };
+  calibration: {
+    bucket: number;
+    n: number;
+    mean_prob_up: number;
+    actual_up_rate: number;
+  }[];
+  by_regime: { regime: string; n: number; accuracy: number }[];
+}
+
+export type MLWindow = "24h" | "7d" | "30d" | "all_time";
+
+export interface MLPerformance {
+  windows: Record<MLWindow, MLWindowStats>;
+  log: {
+    pending: number;
+    resolved_kept: number;
+    expired_kept: number;
+    summary_days: number;
+    oldest_summary_day: string | null;
+    logging_since: string | null;
+    last_trim: {
+      at: string;
+      summarised_days: number;
+      deleted_rows: number;
+      deleted_summary_days: number;
+    } | null;
+  };
+  retention: { detailed_days: number; summary_days: number };
+  definition: string;
+}

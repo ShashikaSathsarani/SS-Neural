@@ -376,7 +376,32 @@ def confidence_label(prob_up: float, threshold: float) -> tuple[str, bool]:
 # ── FastAPI application ───────────────────────────────────────────────────────
 
 if _FASTAPI_AVAILABLE:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _lifespan(_app):
+        # WHY: the model used to load on the FIRST request. On Windows,
+        # importing TensorFlow + loading the model + Keras' first predict()
+        # can take 30 s+, so the backend's first call timed out
+        # ("ReadTimeout"). Loading and warming up here means the server only
+        # reports "Application startup complete" once it is ready to answer fast.
+        model, _, _ = _model_state.get()
+        if model is not None:
+            try:
+                model.predict(
+                    np.zeros((1, SEQ_LEN, len(ALL_FEATURES)), dtype=np.float32),
+                    verbose=0,
+                )
+                print("[ModelState] Warm-up prediction done — ready.")
+            except Exception as e:  # warm-up is best effort
+                print(f"[ModelState] Warm-up skipped: {e}")
+        else:
+            print("[ModelState] No model loaded — /predict will return 503 "
+                  "until 14_rolling_retrain.py --bootstrap has been run.")
+        yield
+
     app = FastAPI(
+        lifespan=_lifespan,
         title="BTC/USDT Direction Predictor",
         description=(
             "Hourly next-candle direction prediction using a rolling-retrained LSTM. "

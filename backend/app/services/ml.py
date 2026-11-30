@@ -50,7 +50,8 @@ def _get_client() -> httpx.AsyncClient:
     if _client is None:
         # /predict fetches 1000 candles from Binance and runs the LSTM,
         # so allow more time than a normal REST call.
-        _client = httpx.AsyncClient(base_url=settings.ml_api_url, timeout=30.0)
+        # 60 s leaves room for a slow first Binance fetch on Windows.
+        _client = httpx.AsyncClient(base_url=settings.ml_api_url, timeout=60.0)
     return _client
 
 
@@ -65,6 +66,14 @@ async def close() -> None:
 async def _get(path: str) -> Dict[str, Any]:
     try:
         r = await _get_client().get(path)
+    except httpx.TimeoutException:
+        # Connected, but no answer in time: the predictor IS running.
+        raise MLServiceError(
+            504,
+            f"ML predictor at {settings.ml_api_url} is running but did not answer "
+            "within 60 s (it may still be loading the model or waiting on Binance). "
+            "Check the ML Predictor window and try again in a minute.",
+        )
     except httpx.HTTPError as exc:
         raise MLServiceError(
             503,

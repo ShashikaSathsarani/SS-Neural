@@ -14,6 +14,15 @@ dependencies = [
   "scikit-learn>=1.5",
 ]
 
+# Only the app/ folder is Python code. Without this, setuptools also finds
+# data/ (the trade store) and refuses to build: "Multiple top-level packages".
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
 [project.optional-dependencies]
 dev = [
   "pytest>=8.0",

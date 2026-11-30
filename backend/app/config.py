@@ -18,6 +18,8 @@ class Settings:
     binance_ws_base: str
     cors_origins: list[str]
     ml_api_url: str
+    ml_log_retention_days: int
+    ml_summary_retention_days: int
 
     def __init__(self) -> None:
         self.binance_rest = os.environ.get("BINANCE_REST", BINANCE_REST)
@@ -27,6 +29,11 @@ class Settings:
         # LSTM prediction service (ML_Model/api/api/predictor.py). Runs on its
         # own port because this backend already uses 8000.
         self.ml_api_url = os.environ.get("ML_API_URL", "http://localhost:8001")
+        # Live evaluation log (backend/data/ml_eval.db) trimming:
+        #   detailed per-hour rows are kept this many days, then folded into
+        #   one summary row per day; summaries are kept this many days.
+        self.ml_log_retention_days = int(os.environ.get("ML_LOG_RETENTION_DAYS", "90"))
+        self.ml_summary_retention_days = int(os.environ.get("ML_SUMMARY_RETENTION_DAYS", "730"))
 
 
 settings = Settings()

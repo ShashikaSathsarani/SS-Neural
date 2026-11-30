@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api import analytics, converter, market, ml, outcomes, signals, trades
 from .config import settings
 from .services import ml as ml_service
+from .services import ml_evaluator
 from .services.binance import binance
 from .services.trade_manager import start_trade_manager, stop_trade_manager
 from .ws.broadcaster import hub
@@ -27,10 +28,13 @@ logging.basicConfig(level=logging.INFO)
 async def lifespan(app: FastAPI):
     # Start the paper-trading background bot
     start_trade_manager()
+    # Log ML predictions, check them against the next candle, trim old logs
+    ml_evaluator.start()
     try:
         yield
     finally:
         await stop_trade_manager()
+        await ml_evaluator.stop()
         await binance.close()
         await ml_service.close()
         for up in list(hub.upstreams.values()):
