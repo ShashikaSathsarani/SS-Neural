@@ -1,1 +1,3 @@
-# AI_Trading_Bot
+
+# SS-Neural
+Ai Trading Bot
