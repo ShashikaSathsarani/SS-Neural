@@ -12,6 +12,11 @@ dependencies = [
   "pandas>=2.2",
   "numpy>=1.26",
   "scikit-learn>=1.5",
+  "psycopg[binary]>=3.2",   # PostgreSQL driver
+  "psycopg-pool>=3.2",      # connection pool shared by the store modules
+  "python-dotenv>=1.0",     # loads DATABASE_URL from backend/.env
+  "PyJWT>=2.8",             # signed login tokens (JWT)
+  "argon2-cffi>=23.1",      # password hashing (Argon2id)
 ]
 
 # Only the app/ folder is Python code. Without this, setuptools also finds

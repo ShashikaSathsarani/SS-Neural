@@ -1,0 +1,137 @@
+# SS Neural - production stack.
+#   docker compose up -d --build        start / update everything
+#   docker compose ps                   status (healthy?)
+#   docker compose logs -f backend      follow a service's logs
+# Settings come from ./.env (copy .env.example). Full guide: DEPLOY.md.
+#
+# Networks (least privilege):
+#   external: web <-> backend          (the only public-facing path)
+#   internal: backend, predictor, db, backup, retrain
+# web (Caddy) is NOT on "internal", so the public-facing container cannot
+# reach the database or the predictor at all. Only "web" publishes ports.
+name: ssneural
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"   # log rotation: at most 5 x 10 MB per service
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ssneural}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ssneural}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+    logging: *logging
+    # no "ports": the database is reachable only by the other containers
+
+  predictor:
+    build: ./ML_Model/api
+    restart: unless-stopped
+    volumes:                      # read-only: the predictor never writes
+      - ./ML_Model/api/models:/srv/ml/models:ro
+      - ./ML_Model/api/data:/srv/ml/data:ro
+    networks: [internal]          # needs internet for Binance candles (see networks below)
+    logging: *logging
+    # no "ports": the predictor has no login, only the backend may call it
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ssneural}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ssneural}
+      ML_API_URL: http://predictor:8001
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      SIGNUP_CODE: ${SIGNUP_CODE:-}
+      SESSION_HOURS: ${SESSION_HOURS:-168}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ML_LOG_RETENTION_DAYS: ${ML_LOG_RETENTION_DAYS:-90}
+      ML_SUMMARY_RETENTION_DAYS: ${ML_SUMMARY_RETENTION_DAYS:-730}
+    depends_on:
+      db:
+        condition: service_healthy
+      predictor:
+        condition: service_started   # the app works (ML card shows offline) while it loads
+    networks: [internal, external]   # the only service on both networks
+    logging: *logging
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # HTTPS certificates (keep!)
+      - caddy_config:/config
+    depends_on:
+      - backend
+    networks: [external]
+    logging: *logging
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-ssneural}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-ssneural}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    logging: *logging
+
+  # Monthly model retrain (not started by "up"; run it on a schedule):
+  #   docker compose run --rm retrain && docker compose restart predictor
+  retrain:
+    build: ./ML_Model/api
+    profiles: ["tools"]
+    command: ["python", "src/14_rolling_retrain.py"]
+    # Runs as YOUR server user, so the new model files belong to you and
+    # "git pull" can still update the repo (HOST_UID/HOST_GID in .env, see DEPLOY.md).
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+    volumes:
+      - ./ML_Model/api/models:/srv/ml/models
+      - ./ML_Model/api/data:/srv/ml/data
+      - ./ML_Model/api/logs:/srv/ml/logs
+    networks: [internal]          # needs internet to download new candles
+    logging: *logging
+
+networks:
+  # Not "internal: true": that flag would also cut the internet, and the
+  # predictor and the monthly retrain must download candles from Binance.
+  # Isolation here comes from WHO is attached: web is not on this network.
+  internal:
+    driver: bridge
+  external:
+    driver: bridge
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

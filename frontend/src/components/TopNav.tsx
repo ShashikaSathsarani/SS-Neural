@@ -1,8 +1,10 @@
-import { Bell, Search } from "lucide-react";
+import { Bell, LogOut, Search, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useAuth } from "@/lib/auth";
 
 export function TopNav() {
+  const { user, logout } = useAuth();
   const [ago, setAgo] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setAgo((a) => (a + 1) % 60), 1000);
@@ -50,6 +52,22 @@ export function TopNav() {
         <div className="hidden text-xs text-muted-foreground sm:block font-mono-data">
           Updated {ago}s ago
         </div>
+        {user && (
+          <div className="flex items-center gap-2 rounded-xl border bg-card py-1.5 pl-3 pr-1.5">
+            <UserRound className="h-4 w-4 text-gold" aria-hidden="true" />
+            <span className="max-w-[140px] truncate text-xs" title={user.email}>
+              {user.displayName}
+            </span>
+            <button
+              onClick={() => void logout()}
+              className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground transition hover:bg-card-hover hover:text-white"
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

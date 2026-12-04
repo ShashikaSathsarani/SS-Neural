@@ -11,7 +11,7 @@ import { Logo } from "@/components/Logo";
 
 const items = [
   { to: "/", icon: LayoutDashboard, label: "Home" },
-  { to: "/signals", icon: Brain, label: "Signals" },
+  { to: "/signals", icon: Brain, label: "ML Insights" },
   { to: "/analytics", icon: BarChart3, label: "Analytics" },
   { to: "/converter", icon: ArrowLeftRight, label: "Converter" },
   { to: "/portfolio", icon: Briefcase, label: "Portfolio" },
@@ -41,6 +41,7 @@ export function Sidebar() {
                 key={to}
                 to={to}
                 aria-label={label}
+                title={label}
                 className={`group relative grid h-10 w-10 place-items-center rounded-lg transition-colors ${
                   active ? "bg-gold/10" : "hover:bg-white/5"
                 }`}

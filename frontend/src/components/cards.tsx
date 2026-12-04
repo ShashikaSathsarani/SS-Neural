@@ -11,33 +11,27 @@ import {
   Clock,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import type { Signal } from "@/lib/types";
+import type { BacktestTrade, LatestSignalStatus, Signal } from "@/lib/types";
+import { toast } from "sonner";
 
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
-  RadialBar,
-  RadialBarChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
-import {
-  useSignals,
-  useOutcomes,
-  useAnalytics,
-  useTrades,
-  fetchKlines,
-} from "@/lib/api";
+import { useSignals, useAnalytics, useTrades, fetchKlines } from "@/lib/api";
 import { useTickerStream, useDepthStream, useManyTickerStream } from "@/lib/ws";
 import { fmtUsd, fmtNum } from "@/lib/utils";
 import type { Ticker24h } from "@/lib/types";
 import { useStrategyParams } from "@/lib/params-store";
-import { useEffect, useMemo, useState } from "react";
+import { getPrefs } from "@/lib/prefs";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 /* ---------- 1. Hero ---------- */
 export function WelcomeCard({ symbol }: { symbol: string }) {
@@ -199,64 +193,101 @@ function usePseudoSpark(seed: number) {
   });
 }
 
-/* ---------- 3. Radial Activity (illustrative) ---------- */
-const radialData = [
-  { name: "BTC Scalping", value: 80, fill: "#C9A96E" },
-  { name: "ETH Swing", value: 65, fill: "#E8C99A" },
-  { name: "SOL Momentum", value: 45, fill: "#8892A4" },
-];
-export function RadialActivityCard() {
-  return (
-    <div className="card-surface card-in flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Strategy Activity</h3>
-        <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-          30d
-        </span>
-      </div>
-      <div className="h-52">
-        <ResponsiveContainer>
-          <RadialBarChart
-            innerRadius="30%"
-            outerRadius="100%"
-            data={radialData}
-            startAngle={90}
-            endAngle={-270}
-          >
-            <RadialBar
-              background={{ fill: "rgba(255,255,255,0.04)" }}
-              dataKey="value"
-              cornerRadius={10}
-            />
-          </RadialBarChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="mt-2 flex flex-col gap-1.5">
-        {radialData.map((d) => (
-          <div
-            key={d.name}
-            className="flex items-center justify-between text-xs"
-          >
-            <div className="flex items-center gap-2">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ background: d.fill }}
-              />
-              <span className="text-muted-foreground">{d.name}</span>
-            </div>
-            <span className="font-mono-data font-semibold">{d.value}%</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+/* ---------- 5. Signal Feed (backend /api/signals) ---------- */
+/* Signal Engine helpers ------------------------------------------------- */
+
+const HOUR_S = 3600;
+
+/** When the trade was entered: the signal candle's close (falls back to
+ *  open time + 1h for older backend responses). */
+function entryTimeOf(s: Signal): number {
+  return s.closeTime ?? s.time + HOUR_S;
 }
 
-/* ---------- 5. Signal Feed (backend /api/signals) ---------- */
+function fmtAge(fromSec: number, nowMs: number): string {
+  const mins = Math.max(0, Math.floor((nowMs / 1000 - fromSec) / 60));
+  if (mins < 60) return `${mins}m ago`;
+  const h = Math.floor(mins / 60);
+  if (h < 48) return `${h}h ${mins % 60}m ago`;
+  return `${Math.floor(h / 24)}d ${h % 24}h ago`;
+}
+
+function fmtDateTime(sec: number): string {
+  return new Date(sec * 1000).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+const STATUS_META: Record<
+  LatestSignalStatus["status"],
+  { label: string; cls: string; done: boolean }
+> = {
+  OPEN: { label: "Active", cls: "bg-gold/15 text-gold", done: false },
+  TARGET: {
+    label: "Hit take profit",
+    cls: "bg-profit/15 text-profit",
+    done: true,
+  },
+  STOP: { label: "Hit stop loss", cls: "bg-loss/15 text-loss", done: true },
+  TIMEOUT: {
+    label: "Expired",
+    cls: "bg-white/10 text-muted-foreground",
+    done: true,
+  },
+};
+
+/** Short result for a Recent-signals row: outcome + R gained/lost. */
+function recentResult(s: Signal): { text: string; cls: string; title: string } {
+  const st = s.status;
+  if (!st) return { text: "—", cls: "text-muted-foreground", title: "" };
+  const price = st.status === "OPEN" ? st.lastPrice : st.exitPrice;
+  const r = price == null ? null : rNow(s, price);
+  const rTxt = r == null ? "" : ` ${r >= 0 ? "+" : ""}${r.toFixed(2)}R`;
+  switch (st.status) {
+    case "TARGET":
+      return {
+        text: `TP${rTxt}`,
+        cls: "bg-profit/15 text-profit",
+        title: "Hit take profit",
+      };
+    case "STOP":
+      return {
+        text: `SL${rTxt}`,
+        cls: "bg-loss/15 text-loss",
+        title: "Hit stop loss",
+      };
+    case "TIMEOUT":
+      return {
+        text: `Expired${rTxt}`,
+        cls: "bg-white/10 text-muted-foreground",
+        title: `No TP/SL within ${st.maxBars} candles; closed at market`,
+      };
+    default:
+      return {
+        text: `Open${rTxt}`,
+        cls: "bg-gold/15 text-gold",
+        title: `Still running · ${st.barsElapsed}/${st.maxBars} candles`,
+      };
+  }
+}
+
+/** Profit/loss so far in R (multiples of the risked amount). */
+function rNow(s: Signal, price: number): number {
+  const risk = Math.abs(s.entry - s.stop) || 1;
+  return (s.direction === "BUY" ? price - s.entry : s.entry - price) / risk;
+}
+
 export function SignalCard({ symbol }: { symbol: string }) {
   const params = useStrategyParams();
   const { data, loading } = useSignals(symbol, "1h", params, 600);
   const latest = data?.latest ?? null;
+  const status = data?.latestStatus ?? null;
+  const meta = status ? STATUS_META[status.status] : null;
+  const nowMs = Date.now();
   const snap = data?.snapshot ?? null;
   const recent = data?.recent ?? [];
   const rrRatio = params.rrRatio;
@@ -296,6 +327,45 @@ export function SignalCard({ symbol }: { symbol: string }) {
             </div>
             {latest ? (
               <>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                  {meta && (
+                    <span
+                      className={`rounded-md px-2 py-0.5 font-semibold ${meta.cls}`}
+                    >
+                      {meta.label}
+                    </span>
+                  )}
+                  <span className="text-muted-foreground">
+                    Latest signal · entered {fmtAge(entryTimeOf(latest), nowMs)}
+                  </span>
+                </div>
+                {status && meta && !meta.done && status.lastPrice != null && (
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    Now {fmtUsd(status.lastPrice, priceDigits)} ·{" "}
+                    <span
+                      className={
+                        rNow(latest, status.lastPrice) >= 0
+                          ? "text-profit"
+                          : "text-loss"
+                      }
+                    >
+                      {rNow(latest, status.lastPrice) >= 0 ? "+" : ""}
+                      {rNow(latest, status.lastPrice).toFixed(2)}R
+                    </span>{" "}
+                    · {status.barsElapsed}/{status.maxBars} candles before
+                    expiry
+                  </div>
+                )}
+                {status && meta?.done && (
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    {status.status === "TIMEOUT"
+                      ? `Closed after ${status.maxBars} candles without hitting TP or SL`
+                      : `Closed at ${fmtUsd(status.exitPrice ?? 0, priceDigits)}`}
+                    {status.exitTime != null &&
+                      ` · ${fmtDateTime(status.exitTime)}`}{" "}
+                    — waiting for a new signal.
+                  </div>
+                )}
                 <div className="mt-3 flex items-center gap-2">
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5">
                     <div
@@ -332,26 +402,30 @@ export function SignalCard({ symbol }: { symbol: string }) {
                 </div>
                 <div className="mt-3 flex flex-col gap-1 rounded-lg bg-white/[0.03] px-3 py-2">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground">
-                    <span>Entry Date &amp; Time</span>
-                    <span className="text-gold">Live</span>
+                    <span title="Signals use closed candles only">
+                      Entered at candle close
+                    </span>
                   </div>
                   <div className="font-mono-data text-xs font-semibold text-white">
-                    {new Date(latest.time * 1000).toLocaleString(undefined, {
-                      year: "numeric",
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                      hour12: false,
-                    })}
+                    {new Date(entryTimeOf(latest) * 1000).toLocaleString(
+                      undefined,
+                      {
+                        year: "numeric",
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      },
+                    )}
                   </div>
                 </div>
               </>
             ) : (
               <div className="mt-3 flex flex-col gap-2 text-xs text-muted-foreground">
                 <p>
-                  No qualified crossover yet — waiting for a confirmed setup.
+                  No signal on closed candles in the last ~25 days — waiting for
+                  a confirmed setup.
                 </p>
                 {snap && (
                   <div className="mt-1 grid grid-cols-3 gap-2 text-[11px]">
@@ -370,6 +444,7 @@ export function SignalCard({ symbol }: { symbol: string }) {
             )}
             {snap && (
               <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground font-mono-data">
+                <span className="text-gold">Now:</span>
                 <span>
                   RSI: {Number.isNaN(snap.rsi) ? "—" : snap.rsi.toFixed(1)}
                 </span>
@@ -400,23 +475,41 @@ export function SignalCard({ symbol }: { symbol: string }) {
             No recent signals.
           </div>
         )}
-        {recent.map((s, i) => (
-          <div
-            key={i}
-            className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-white/5"
-          >
-            <span className="font-mono-data text-muted-foreground">
-              {new Date(s.time * 1000).toLocaleTimeString()}
-            </span>
-            <span>{s.symbol.replace("USDT", "/USDT")}</span>
-            <span
-              className={s.direction === "BUY" ? "text-profit" : "text-loss"}
-            >
-              {s.direction}
-            </span>
-            <span className="font-mono-data text-gold">{s.confidence}%</span>
+        {recent.length > 0 && (
+          <div className="grid grid-cols-[auto_auto_auto_1fr] gap-x-3 px-2 text-[9px] uppercase tracking-wider text-muted-foreground">
+            <span>Entered</span>
+            <span>Side</span>
+            <span className="text-right">Conf.</span>
+            <span className="text-right">Result</span>
           </div>
-        ))}
+        )}
+        {recent.map((s, i) => {
+          const res = recentResult(s);
+          return (
+            <div
+              key={i}
+              className="grid grid-cols-[auto_auto_auto_1fr] items-center gap-x-3 rounded-lg px-2 py-1.5 text-xs hover:bg-white/5"
+            >
+              <span className="whitespace-nowrap font-mono-data text-[11px] text-muted-foreground">
+                {fmtDateTime(entryTimeOf(s))}
+              </span>
+              <span
+                className={s.direction === "BUY" ? "text-profit" : "text-loss"}
+              >
+                {s.direction}
+              </span>
+              <span className="text-right font-mono-data text-gold">
+                {s.confidence}%
+              </span>
+              <span
+                className={`justify-self-end whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono-data text-[11px] font-semibold ${res.cls}`}
+                title={res.title}
+              >
+                {res.text}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -473,71 +566,21 @@ export function MetricCard({
   );
 }
 
-/* ---------- 7. Strategies (illustrative) ---------- */
-const strategies = [
-  {
-    icon: Target,
-    name: "BTC Scalping",
-    trades: "15/24",
-    wr: "80%",
-    pnl: "+$2,840",
-  },
-  {
-    icon: TrendingUp,
-    name: "ETH Swing",
-    trades: "6/8",
-    wr: "75%",
-    pnl: "+$1,920",
-  },
-  { icon: Zap, name: "SOL Momentum", trades: "12/20", wr: "60%", pnl: "+$890" },
-  {
-    icon: Repeat,
-    name: "Mean Reversion",
-    trades: "8/14",
-    wr: "57%",
-    pnl: "+$420",
-  },
-];
-export function StrategiesCard() {
-  return (
-    <div className="card-surface card-in flex h-full flex-col gap-3">
-      <h3 className="text-sm font-semibold">Strategies</h3>
-      <div className="flex flex-col gap-2">
-        {strategies.map((s) => (
-          <div
-            key={s.name}
-            className="flex items-center gap-3 rounded-xl border bg-background/40 p-3 hover:border-gold/30 transition"
-          >
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gold/10">
-              <s.icon className="h-4 w-4 text-gold" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{s.name}</div>
-              <div className="text-[11px] text-muted-foreground font-mono-data">
-                {s.trades} · WR {s.wr}
-              </div>
-            </div>
-            <span className="rounded-full bg-profit/10 px-2 py-1 text-[11px] font-semibold text-profit font-mono-data">
-              {s.pnl}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="mt-1 text-[10px] text-muted-foreground">
-        Illustrative placeholders — real per-strategy stats come with
-        multi-strategy support.
-      </div>
-    </div>
-  );
-}
-
 /* ---------- 8. Equity Curve (real backend data) ---------- */
 export function EquityCurveCard({
   equity,
   totalReturnPct,
+  subtitle,
+  title = "Strategy Equity Curve",
+  emptyText = "Running backtest…",
 }: {
   equity?: { time: number; equity: number }[];
   totalReturnPct?: number;
+  /** Optional one-line explanation under the title. */
+  subtitle?: string;
+  title?: string;
+  /** Shown when there is nothing to plot yet. */
+  emptyText?: string;
 }) {
   const rows = useMemo(
     () =>
@@ -554,9 +597,14 @@ export function EquityCurveCard({
   const retTone = ret >= 0 ? "text-profit" : "text-loss";
   return (
     <div className="card-surface card-in flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Strategy Equity Curve</h3>
-        <span className={`text-xs font-mono-data ${retTone}`}>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {subtitle && (
+            <p className="mt-0.5 text-[11px] text-muted-foreground">{subtitle}</p>
+          )}
+        </div>
+        <span className={`shrink-0 text-xs font-mono-data ${retTone}`}>
           {ret >= 0 ? "+" : ""}
           {ret.toFixed(1)}%
         </span>
@@ -564,7 +612,7 @@ export function EquityCurveCard({
       <div className="h-56">
         {rows.length === 0 ? (
           <div className="grid h-full place-items-center text-xs text-muted-foreground">
-            Running backtest…
+            {emptyText}
           </div>
         ) : (
           <ResponsiveContainer>
@@ -590,7 +638,7 @@ export function EquityCurveCard({
                 axisLine={false}
                 tickLine={false}
                 width={50}
-                tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                tickFormatter={(v) => `$${(v / 1000).toFixed(1)}k`}
               />
               <Tooltip
                 contentStyle={{
@@ -617,31 +665,6 @@ export function EquityCurveCard({
   );
 }
 
-/* ---------- 8c. Live equity (single-symbol analytics) ---------- */
-export function LiveEquityCard({ symbol }: { symbol: string }) {
-  const params = useStrategyParams();
-  const { data, loading } = useAnalytics([symbol], "1h", params, 600);
-  const report = data?.perSymbol?.find((r) => r.symbol === symbol) ?? null;
-  if (loading && !report) {
-    return (
-      <div className="card-surface card-in flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Strategy Equity Curve</h3>
-          <span className="text-xs text-muted-foreground">Backtesting…</span>
-        </div>
-        <div className="h-56 animate-pulse rounded bg-white/5" />
-      </div>
-    );
-  }
-  return (
-    <EquityCurveCard
-      equity={report?.result?.equity}
-      totalReturnPct={report?.result?.totalReturnPct}
-    />
-  );
-}
-
-/* ---------- 8d. Backtest metrics row (single-symbol analytics) ---------- */
 /* ---------- 8d. Performance summary (4 metrics in ONE card) ---------- */
 export function PerformanceSummaryCard({
   symbol,
@@ -745,69 +768,131 @@ export function PerformanceSummaryCard({
   );
 }
 
-/* ---------- legacy alias (kept so /portfolio still compiles) ---------- */
-export function BacktestMetricsRow({ symbol }: { symbol: string }) {
-  return <PerformanceSummaryCard symbol={symbol} className="lg:col-span-12" />;
+/* ---------- 9. Order Book ---------- */
+/** Seconds without an order-book update before the card shows a warning. */
+const BOOK_STALE_SECONDS = 5;
+
+function fmtSpreadPct(pct: number) {
+  return pct < 0.001 ? "<0.001%" : `${pct.toFixed(3)}%`;
 }
 
-/* ---------- 9. Order Book ---------- */
 export function OrderBookCard({ symbol }: { symbol: string }) {
   const depth = useDepthStream(symbol, 20);
-  const bids = depth?.bids.slice(0, 5) ?? [];
-  const asks = depth?.asks.slice(0, 5) ?? [];
-  const spread =
-    depth && depth.asks[0] && depth.bids[0]
-      ? parseFloat(depth.asks[0][0]) - parseFloat(depth.bids[0][0])
-      : null;
+  // Guarded: if the order-book request failed, show an empty book rather
+  // than crashing the whole page.
+  const bids = Array.isArray(depth?.bids) ? depth.bids.slice(0, 5) : [];
+  const asks = Array.isArray(depth?.asks) ? depth.asks.slice(0, 5) : [];
+  const base = symbol.replace("USDT", "");
+
+  // Re-check freshness once a second so a dead feed is noticed even when
+  // no new messages arrive (that is exactly when nothing else re-renders).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const ageSec = depth ? Math.max(0, Math.floor((now - depth.receivedAt) / 1000)) : 0;
+  const stale = !!depth && ageSec >= BOOK_STALE_SECONDS;
+
+  // Size bars are relative to the largest order on screen, so they are
+  // meaningful for every coin (BTC orders are ~1, XRP orders ~10,000).
+  const maxQty = Math.max(
+    0,
+    ...[...asks, ...bids].map(([, q]) => parseFloat(q)).filter(Number.isFinite),
+  );
+  const barWidth = (q: string) =>
+    maxQty > 0 ? `${Math.min(100, (parseFloat(q) / maxQty) * 100)}%` : "0%";
+
+  const bestAsk = asks[0] ? parseFloat(asks[0][0]) : null;
+  const bestBid = bids[0] ? parseFloat(bids[0][0]) : null;
+  const spread = bestAsk !== null && bestBid !== null ? bestAsk - bestBid : null;
+  const mid = bestAsk !== null && bestBid !== null ? (bestAsk + bestBid) / 2 : null;
+  const spreadPct = spread !== null && mid ? (spread / mid) * 100 : null;
+
+  // Same layout for both sides: price on the left, amount on the right,
+  // size bar growing from the right edge.
+  const row = (
+    [p, q]: [string, string],
+    key: string,
+    side: "ask" | "bid",
+  ) => (
+    <div
+      key={key}
+      className="relative flex items-center justify-between rounded px-2 py-1"
+    >
+      <div
+        className={
+          "absolute inset-y-0 right-0 rounded " +
+          (side === "ask" ? "bg-loss/10" : "bg-profit/10")
+        }
+        style={{ width: barWidth(q) }}
+      />
+      <span className={"relative " + (side === "ask" ? "text-loss" : "text-profit")}>
+        {fmtNum(parseFloat(p), 2)}
+      </span>
+      <span className="relative text-muted-foreground">
+        {fmtNum(parseFloat(q), 4)}
+      </span>
+    </div>
+  );
+
   return (
     <div className="card-surface card-in flex h-full flex-col gap-3">
-      <h3 className="text-sm font-semibold">
-        {symbol.replace("USDT", "/USDT")} Order Book
-      </h3>
-      <div className="flex flex-col gap-0.5 text-[11px] font-mono-data">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="truncate text-sm font-semibold">
+          {symbol.replace("USDT", "/USDT")} Order Book
+        </h3>
+        {!depth ? (
+          <span className="text-[10px] text-muted-foreground">Connecting…</span>
+        ) : stale ? (
+          <span
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[10px] text-gold"
+            title="The live order-book feed has stopped, so the numbers below are frozen. It reconnects automatically."
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-gold" />
+            No updates · {ageSec}s
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+            <span className="h-1.5 w-1.5 rounded-full bg-profit pulse-dot" />
+            Live
+          </span>
+        )}
+      </div>
+      <div
+        className={
+          "flex flex-col gap-0.5 text-[11px] font-mono-data transition-opacity " +
+          (stale ? "opacity-40" : "")
+        }
+      >
+        <div className="flex items-center justify-between px-2 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span>Price (USDT)</span>
+          <span>Amount ({base})</span>
+        </div>
         {asks
           .slice()
           .reverse()
-          .map(([p, q], i) => (
-            <div
-              key={"a" + i}
-              className="relative flex items-center justify-between rounded px-2 py-1"
-            >
-              <div
-                className="absolute inset-y-0 right-0 bg-loss/10"
-                style={{ width: `${Math.min(100, parseFloat(q) * 8)}%` }}
-              />
-              <span className="relative text-muted-foreground">
-                {fmtNum(parseFloat(q), 4)}
-              </span>
-              <span className="relative text-loss">
-                {fmtNum(parseFloat(p), 2)}
-              </span>
-            </div>
-          ))}
+          .map((lvl, i) => row(lvl, "a" + i, "ask"))}
         <div className="my-1 flex items-center justify-between rounded bg-white/[0.03] px-2 py-1.5 text-gold">
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Spread
           </span>
-          <span>{spread === null ? "—" : fmtNum(spread, 2)}</span>
+          <span>
+            {spread === null ? (
+              "—"
+            ) : (
+              <>
+                {fmtNum(spread, 2)}
+                {spreadPct !== null && (
+                  <span className="ml-1.5 text-muted-foreground">
+                    ({fmtSpreadPct(spreadPct)})
+                  </span>
+                )}
+              </>
+            )}
+          </span>
         </div>
-        {bids.map(([p, q], i) => (
-          <div
-            key={"b" + i}
-            className="relative flex items-center justify-between rounded px-2 py-1"
-          >
-            <div
-              className="absolute inset-y-0 left-0 bg-profit/10"
-              style={{ width: `${Math.min(100, parseFloat(q) * 8)}%` }}
-            />
-            <span className="relative text-profit">
-              {fmtNum(parseFloat(p), 2)}
-            </span>
-            <span className="relative text-muted-foreground">
-              {fmtNum(parseFloat(q), 4)}
-            </span>
-          </div>
-        ))}
+        {bids.map((lvl, i) => row(lvl, "b" + i, "bid"))}
         {!depth && (
           <div className="py-4 text-center text-muted-foreground">Loading…</div>
         )}
@@ -904,154 +989,269 @@ function WatchRow({
 }
 
 /* ---------- Live trade outcomes (persistent store + TP/SL toasts) ---------- */
-export function TradeOutcomesCard({ symbol }: { symbol: string }) {
-  // The toast hook still watches the rolling backtest for live transitions.
-  const params = useStrategyParams();
-  useOutcomes(symbol, "1h", params, 600);
+/* Trade Outcomes helpers ------------------------------------------------- */
 
-  // The persistent store is the source of truth for the trade feed — it never loses closed trades.
+function tradeEntryTime(t: BacktestTrade): number {
+  return t.signal.closeTime ?? t.signal.time + HOUR_S;
+}
+
+function fmtR(r: number): string {
+  return `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`;
+}
+
+const OUTCOME_META: Record<
+  "TARGET" | "STOP" | "TIMEOUT",
+  { label: string; short: string; Icon: typeof CheckCircle2; iconCls: string }
+> = {
+  TARGET: {
+    label: "Take profit",
+    short: "TP",
+    Icon: CheckCircle2,
+    iconCls: "text-profit",
+  },
+  STOP: {
+    label: "Stop loss",
+    short: "SL",
+    Icon: XCircle,
+    iconCls: "text-loss",
+  },
+  TIMEOUT: {
+    label: "Expired",
+    short: "Expired",
+    Icon: Clock,
+    iconCls: "text-muted-foreground",
+  },
+};
+
+/**
+ * Pop-ups when one of the paper bot's trades closes (any coin). Driven by the
+ * bot's own saved trades, so a pop-up always matches what the card lists.
+ * The first load only records the current state (no pop-ups for old trades).
+ */
+function useTradeCloseToasts() {
+  const { data } = useTrades(undefined, 60_000, 200);
+  const seen = useRef<Map<number, string> | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    // Settings > Paper bot > "Trade pop-ups" (per browser). Tracking continues
+    // while off, so turning it back on doesn't replay old trades.
+    const first = seen.current === null || !getPrefs().tradePopups;
+    const prev = seen.current ?? new Map<number, string>();
+    for (const t of data.all) {
+      if (t.id == null) continue;
+      const was = prev.get(t.id);
+      if (!first && was === "OPEN" && t.status !== "OPEN") {
+        const pair = t.signal.symbol.replace("USDT", "/USDT");
+        const desc = `${t.signal.direction} closed at ${fmtNum(t.exitPrice, t.exitPrice > 100 ? 2 : 4)} · ${fmtR(t.rMultiple)}`;
+        if (t.status === "TARGET")
+          toast.success(`${pair} · Take profit hit`, { description: desc });
+        else if (t.status === "STOP")
+          toast.error(`${pair} · Stop loss hit`, { description: desc });
+        else toast(`${pair} · Trade expired`, { description: desc });
+      }
+      if (!first && was === undefined && t.status === "OPEN") {
+        toast(
+          `${t.signal.symbol.replace("USDT", "/USDT")} · New ${t.signal.direction} trade`,
+          {
+            description: `Entered at ${fmtNum(t.signal.entry, t.signal.entry > 100 ? 2 : 4)} · TP ${fmtNum(t.signal.target, t.signal.target > 100 ? 2 : 4)} · SL ${fmtNum(t.signal.stop, t.signal.stop > 100 ? 2 : 4)}`,
+          },
+        );
+      }
+      prev.set(t.id, t.status);
+    }
+    seen.current = prev;
+  }, [data]);
+}
+
+export function TradeOutcomesCard({ symbol }: { symbol: string }) {
+  useTradeCloseToasts();
+
+  // The paper bot's saved trades (PostgreSQL) are the source of truth.
   const { data, loading } = useTrades(symbol, 60_000, 500);
-  const closed = (data?.closed ?? []).slice(0, 8);
+  const ticker = useTickerStream(symbol);
+  const livePrice = ticker ? parseFloat(ticker.lastPrice) : null;
+  const allClosed = data?.closed ?? [];
   const open = data?.open ?? [];
+  const shown = allClosed.slice(0, 8);
+  const nowMs = Date.now();
+
+  // Counters over ALL of this coin's closed trades, not just the rows shown
+  const wins = allClosed.filter((t) => t.status === "TARGET").length;
+  const losses = allClosed.filter((t) => t.status === "STOP").length;
+  const expired = allClosed.filter((t) => t.status === "TIMEOUT").length;
+  const totalR = allClosed.reduce((sum, t) => sum + t.rMultiple, 0);
+  const decided = wins + losses;
+  const winRate = decided ? (wins / decided) * 100 : null;
+  const pair = symbol.replace("USDT", "/USDT");
 
   return (
     <div className="card-surface card-in flex h-full flex-col gap-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">Trade Outcomes</h3>
         <Link
-          to="/analytics"
+          to="/portfolio"
           className="group flex items-center gap-1 text-[11px] font-semibold text-gold hover:text-gold-light"
+          title="All of the bot's trades, its paper account and live vs backtest"
         >
-          Full summary{" "}
+          View all{" "}
           <ArrowUpRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
         </Link>
       </div>
-
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="rounded-lg bg-white/[0.03] p-2">
-          <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
-            Open
-          </div>
-          <div className="font-mono-data text-sm font-semibold">
-            {open.length}
-          </div>
-        </div>
-        <div className="rounded-lg bg-profit/10 p-2">
-          <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
-            Wins
-          </div>
-          <div className="font-mono-data text-sm font-semibold text-profit">
-            {closed.filter((t) => t.status === "TARGET").length}
-          </div>
-        </div>
-        <div className="rounded-lg bg-loss/10 p-2">
-          <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
-            Losses
-          </div>
-          <div className="font-mono-data text-sm font-semibold text-loss">
-            {closed.filter((t) => t.status === "STOP").length}
-          </div>
-        </div>
+      <div className="-mt-2 text-[10px] text-muted-foreground">
+        Paper bot · {pair} · live trades only
       </div>
 
-      {loading && closed.length === 0 && (
+      <div className="grid grid-cols-4 gap-2 text-center">
+        {(
+          [
+            ["Open", open.length, "bg-white/[0.03]", ""],
+            ["Wins", wins, "bg-profit/10", "text-profit"],
+            ["Losses", losses, "bg-loss/10", "text-loss"],
+            ["Expired", expired, "bg-white/[0.03]", "text-muted-foreground"],
+          ] as const
+        ).map(([label, n, bg, cls]) => (
+          <div key={label} className={`rounded-lg p-2 ${bg}`}>
+            <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
+              {label}
+            </div>
+            <div className={`font-mono-data text-sm font-semibold ${cls}`}>
+              {n}
+            </div>
+          </div>
+        ))}
+      </div>
+      {allClosed.length > 0 && (
+        <div className="flex justify-between px-1 text-[11px] text-muted-foreground">
+          <span>
+            Total{" "}
+            <span
+              className={`font-mono-data font-semibold ${totalR >= 0 ? "text-profit" : "text-loss"}`}
+            >
+              {fmtR(totalR)}
+            </span>{" "}
+            over {allClosed.length} closed
+          </span>
+          <span title="Wins ÷ (wins + losses); expired trades not counted">
+            Win rate{" "}
+            <span className="font-mono-data text-white">
+              {winRate == null ? "—" : `${winRate.toFixed(0)}%`}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {loading && !data && (
         <div className="py-6 text-center text-xs text-muted-foreground">
           Tracking trades…
         </div>
       )}
-      {!loading && closed.length === 0 && (
+      {data && allClosed.length === 0 && open.length === 0 && (
         <div className="py-6 text-center text-xs text-muted-foreground">
-          No resolved trades for {symbol.replace("USDT", "/USDT")} yet.
+          No paper trades for {pair} yet. The bot opens one when a new signal
+          fires.
         </div>
       )}
 
-      <div className="flex flex-col gap-1">
-        {closed.map((t, i) => {
-          const win = t.status === "TARGET";
-          const Icon = win ? CheckCircle2 : XCircle;
-          const tone = win ? "text-profit" : "text-loss";
-          const r = t.rMultiple;
-          const digits = t.exitPrice > 100 ? 2 : 4;
-          return (
-            <div key={i} className="rounded-lg px-2 py-1.5 hover:bg-white/5">
-              <div className="flex items-center gap-2 text-xs">
-                <Icon className={`h-4 w-4 shrink-0 ${tone}`} />
-                <span
-                  className={
-                    t.signal.direction === "BUY" ? "text-profit" : "text-loss"
-                  }
-                >
-                  {t.signal.direction}
-                </span>
-                <span className="flex-1 truncate font-mono-data text-muted-foreground">
-                  {fmtNum(t.exitPrice, digits)}
-                </span>
-                <span className={`font-mono-data font-semibold ${tone}`}>
-                  {r >= 0 ? "+" : ""}
-                  {r.toFixed(2)}R
-                </span>
-              </div>
-              <div className="mt-1 flex items-center justify-between pl-6 text-[10px] text-muted-foreground font-mono-data">
-                <span>
-                  Entry{" "}
-                  {new Date(t.signal.time * 1000).toLocaleDateString(
-                    undefined,
-                    {
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    },
-                  )}
-                </span>
-                <span>
-                  Exit{" "}
-                  {new Date(t.exitTime * 1000).toLocaleDateString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
       {open.length > 0 && (
-        <div className="mt-1 flex flex-col gap-1 border-t border-white/5 pt-2">
+        <div className="flex flex-col gap-1">
           <div className="mb-1 flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
             <Clock className="h-3 w-3" /> Open positions
           </div>
-          {open.slice(0, 3).map((t, i) => {
-            const digits = t.exitPrice > 100 ? 2 : 4;
+          {open.slice(0, 3).map((t) => {
+            const s = t.signal;
+            const digits = s.entry > 100 ? 2 : 4;
+            const r = livePrice != null ? rNow(s, livePrice) : null;
+            const candles = Math.max(
+              0,
+              Math.floor((nowMs / 1000 - tradeEntryTime(t)) / HOUR_S),
+            );
             return (
-              <div key={i} className="rounded-lg px-2 py-1.5 hover:bg-white/5">
+              <div
+                key={t.id ?? s.time}
+                className="rounded-lg px-2 py-1.5 hover:bg-white/5"
+              >
                 <div className="flex items-center gap-2 text-xs">
                   <span
-                    className={`font-semibold ${t.signal.direction === "BUY" ? "text-profit" : "text-loss"}`}
+                    className={`font-semibold ${s.direction === "BUY" ? "text-profit" : "text-loss"}`}
+                  >
+                    {s.direction}
+                  </span>
+                  <span className="flex-1 truncate font-mono-data text-muted-foreground">
+                    @ {fmtNum(s.entry, digits)}
+                  </span>
+                  {r != null && (
+                    <span
+                      className={`font-mono-data font-semibold ${r >= 0 ? "text-profit" : "text-loss"}`}
+                      title={`Now ${fmtNum(livePrice ?? 0, digits)}`}
+                    >
+                      {fmtR(r)}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 pl-1 text-[10px] font-mono-data text-muted-foreground">
+                  <span className="text-profit">
+                    TP {fmtNum(s.target, digits)}
+                  </span>
+                  <span className="text-loss">SL {fmtNum(s.stop, digits)}</span>
+                  <span>
+                    Entered {fmtDateTime(tradeEntryTime(t))} · {candles}/60
+                    candles
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div
+          className={`flex flex-col gap-1 ${open.length > 0 ? "mt-1 border-t border-white/5 pt-2" : ""}`}
+        >
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+            Closed trades
+          </div>
+          {shown.map((t) => {
+            const meta =
+              OUTCOME_META[t.status as "TARGET" | "STOP" | "TIMEOUT"] ??
+              OUTCOME_META.TIMEOUT;
+            const Icon = meta.Icon;
+            const r = t.rMultiple;
+            const digits = t.exitPrice > 100 ? 2 : 4;
+            return (
+              <div
+                key={t.id ?? t.signal.time}
+                className="rounded-lg px-2 py-1.5 hover:bg-white/5"
+              >
+                <div className="flex items-center gap-2 text-xs">
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${meta.iconCls}`}
+                    aria-label={meta.label}
+                  />
+                  <span
+                    className={
+                      t.signal.direction === "BUY" ? "text-profit" : "text-loss"
+                    }
                   >
                     {t.signal.direction}
                   </span>
-                  <span className="flex-1 truncate font-mono-data text-muted-foreground">
-                    @ {fmtNum(t.exitPrice, digits)}
+                  <span
+                    className="flex-1 truncate font-mono-data text-muted-foreground"
+                    title={`${meta.label} at ${fmtNum(t.exitPrice, digits)}`}
+                  >
+                    {meta.short} {fmtNum(t.exitPrice, digits)}
                   </span>
-                  <span className="rounded bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold">
-                    TP {fmtNum(t.signal.target, digits)}
+                  <span
+                    className={`font-mono-data font-semibold ${r >= 0 ? "text-profit" : "text-loss"}`}
+                  >
+                    {fmtR(r)}
                   </span>
                 </div>
-                <div className="mt-1 pl-6 text-[10px] text-muted-foreground font-mono-data">
-                  Opened{" "}
-                  {new Date(t.signal.time * 1000).toLocaleDateString(
-                    undefined,
-                    {
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    },
-                  )}
+                <div
+                  className="mt-1 truncate pl-6 text-[10px] font-mono-data text-muted-foreground"
+                  title="Entered → closed"
+                >
+                  {fmtDateTime(tradeEntryTime(t))} → {fmtDateTime(t.exitTime)}
                 </div>
               </div>
             );

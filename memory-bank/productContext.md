@@ -20,31 +20,50 @@
   reward-to-risk. Easy to explain to anyone; no black box.
 - **Every signal is a complete trade.** Entry, TP, SL, confidence,
   R:R. The user is never left wondering "OK, where do I get out?"
-- **Paper mode default.** A background manager records simulated trades
-  persistently and checks their TP/SL outcomes. No live orders are placed.
+- **Paper mode only.** A background bot trades new signals as they happen
+  (never backfilled), records them persistently and checks their TP/SL
+  outcomes. No live orders are placed. The **Portfolio** page shows this real
+  record as a $10,000 paper account and compares it with a backtest of the
+  same period, so the user can see whether live behaviour matches the tests.
 - **Dashboard-native.** Live candles, EMA overlays, signal markers,
   entry/TP/SL price lines, plus a "Trade Outcomes" feed and a full
-  `/analytics` page so the user can audit accuracy, calibration, and
-  per-symbol performance.
+  Analytics page (backtest) so the user can audit win rate against
+  break-even, calibration and per-symbol performance.
 - **Separate ML research signal.** A BTCUSDT 1h LSTM prediction is
-  shown on `/signals` with probabilities, confidence, regime, timestamps
-  and a clear research disclaimer. It does not control strategy trades.
+  shown on the **ML Insights** page (`/signals`) with probabilities, which
+  candle it predicts and when the result is known, regime and a clear
+  research disclaimer. It does not control strategy trades.
+- **Live track record for the model.** Every prediction is checked against
+  what the market actually did, and the ML Live Performance card shows
+  accuracy with its margin of error next to the baseline it must beat, so the
+  model's real-world quality is visible rather than assumed.
 - **Practical market utility.** `/converter` converts supported fiat and
   crypto currencies using current public FX and Binance price data.
+- **Private by default.** Sign-in for a few personal accounts; everyone sees
+  the same data. Hosted with HTTPS so it runs (and trades on paper) 24/7.
 
 ## User experience principles (enforced in UI)
 - **Honest numbers.** No inflated "+127%" headline unless a backtest
-  produced it. Empty / loading states replace fake data.
+  produced it. Empty / loading states replace fake data; illustrative cards
+  (fake strategies, strategy activity, unconnected API-key fields and
+  toggles) were removed in the 2026-12-01/02 review.
+- **Say how old the data is.** Live widgets warn when their feed stops and
+  show source ages; a failed feed leaves a widget empty, never crashes a page.
+- **Uncertainty shown with the number.** Win rates and accuracies come with
+  their margin of error or sample size, and are only coloured good/bad when
+  the difference is real.
 - **Direct pairing of decision + risk.** Signal cards never show a
   direction without its TP/SL.
 - **Noise-free.** The marketing "TagCloud", "Upgrade", and fake
   "XGBoost" copy that came from the Lovable template were removed.
-- **Single source of truth.** Strategy params live in one reactive
-  store and are tuned from `/settings`; every dashboard component
-  re-evaluates immediately.
-- **Trade closure is observable.** TP/SL hits fire sonner toasts and
-  appear in the outcomes feed — the user isn't required to stare at
-  the chart to know a trade resolved.
+- **Clear about whose settings apply.** Strategy params live in one
+  reactive per-browser store tuned from `/settings`; that browser's views
+  re-evaluate immediately, while the paper bot keeps the defaults, and the
+  page says so. (Shared server-side settings are planned.)
+- **Trade closure is observable.** New and closed bot trades fire sonner
+  pop-ups (switchable per browser in Settings) and appear in the outcomes
+  feed — the user isn't required to stare at the chart to know a trade
+  resolved.
 
 ## Brand & visual identity
 - Name: **SS Neural** (formerly AlphaBot — renamed this session).

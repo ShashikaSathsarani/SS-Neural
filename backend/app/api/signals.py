@@ -6,7 +6,13 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ..models.schemas import sanitize
 from ..services.binance import binance
-from ..services.strategy import analyze, params_from_query, snapshot
+from ..services.strategy import (
+    analyze,
+    closed_klines,
+    params_from_query,
+    signal_status,
+    snapshot,
+)
 
 router = APIRouter(prefix="/api/signals", tags=["signals"])
 
@@ -31,7 +37,14 @@ async def get_signals(
     - ``signals``: chronological list of all passing signals.
     - ``latest``: most recent signal or null.
     - ``snapshot``: indicator snapshot for the last candle or null.
-    - ``recent``: last 5 signals, reversed (most recent first).
+    - ``recent``: last 5 signals, reversed (most recent first), each with a
+      ``status`` (same shape as ``latestStatus``).
+    - ``latestStatus``: where ``latest``'s trade stands now — OPEN / TARGET /
+      STOP / TIMEOUT, bars elapsed, exit price/time, last price.
+    - ``lastClosedTime``: open time of the newest finished candle used.
+
+    Signals use **closed candles only** (no repainting); the snapshot and the
+    status check include the forming candle because they describe "now".
     """
     try:
         klines = await binance.fetch_klines(symbol, interval, limit)
@@ -49,8 +62,19 @@ async def get_signals(
         rsiUpper=rsiUpper,
         minConfidence=minConfidence,
     )
-    sigs = analyze(klines, symbol, params)
+    closed = closed_klines(klines)
+    sigs = analyze(closed, symbol, params)
     snap = snapshot(klines, params)
     latest = sigs[-1] if sigs else None
-    recent = list(reversed(sigs[-5:]))
-    return sanitize({"signals": sigs, "latest": latest, "snapshot": snap, "recent": recent})
+    recent = [{**s, "status": signal_status(klines, s)} for s in reversed(sigs[-5:])]
+    latest_status = signal_status(klines, latest) if latest else None
+    return sanitize(
+        {
+            "signals": sigs,
+            "latest": latest,
+            "latestStatus": latest_status,
+            "snapshot": snap,
+            "recent": recent,
+            "lastClosedTime": closed[-1]["time"] if closed else None,
+        }
+    )

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ..models.schemas import sanitize
 from ..services.binance import binance
-from ..services.strategy import analyze, backtest, params_from_query
+from ..services.strategy import analyze, backtest, closed_klines, params_from_query
 
 router = APIRouter(prefix="/api/outcomes", tags=["outcomes"])
 
@@ -48,8 +48,10 @@ async def get_outcomes(
         rsiUpper=rsiUpper,
         minConfidence=minConfidence,
     )
-    sigs = analyze(klines, symbol, params)
-    result = backtest(klines, sigs)
+    # Closed candles only: no signals from the still-forming candle
+    closed = closed_klines(klines)
+    sigs = analyze(closed, symbol, params)
+    result = backtest(closed, sigs)
     trades = result["trades"]
 
     resolved = [t for t in trades if t["status"] in ("TARGET", "STOP")]

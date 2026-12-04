@@ -1,7 +1,7 @@
 # BTC/USDT LSTM Prediction Service
 
-This package serves the current research LSTM used by SS Neural's Signals
-page. It predicts the direction of the next BTC/USDT 1-hour candle from
+This package serves the current research LSTM used by SS Neural's ML Insights
+page (`/signals`). It predicts the direction of the next BTC/USDT 1-hour candle from
 completed Binance candles. It is a standalone FastAPI process because
 TensorFlow is intentionally kept out of the main dashboard backend.
 
@@ -50,6 +50,8 @@ data/live/                       Rolling candles, features, volatility threshold
 models/production/               Active model, scaler and metadata
 models/archive/                  Previous production models
 logs/                            Retraining audit log
+requirements.txt                 Pinned packages for the Docker image
+Dockerfile                       Predictor / retrain image (Python 3.12, CPU)
 ```
 
 ## Install and bootstrap
@@ -115,12 +117,36 @@ curl.exe http://localhost:8001/predict
 
 ## Dashboard integration
 
-The frontend does not call port 8001 directly. It calls the backend's
+`start_app.bat` in the repo root starts this service together with the backend
+and frontend. The frontend does not call port 8001 directly. It calls the backend's
 `/api/ml/predict`, `/api/ml/health` and `/api/ml/model_info` routes. The backend
 caches predictions per UTC hour, coalesces concurrent requests and exposes an
-offline explanation when the predictor is unavailable. The Signals page
-renders the prediction, both probabilities, confidence-threshold status,
-current regime, candle time, model training time and disclaimer.
+offline explanation when the predictor is unavailable. The ML Insights page
+renders the prediction, both probabilities, the (provisional) threshold, the
+candle being predicted and when its result is known, current regime, model
+training time and disclaimer, and warns when the prediction is out of date.
+
+The backend also evaluates the model live: it logs every prediction in
+PostgreSQL, checks it against the next closed candle and reports accuracy,
+balanced accuracy, the naive baseline, calibration and per-regime results via
+`/api/ml/performance` (ML Live Performance card). See
+[`../../memory-bank/ml.md`](../../memory-bank/ml.md).
+
+## Docker (hosted)
+
+In the production stack (`../../docker-compose.yml`, guide `../../DEPLOY.md`)
+this package runs as two services built from `Dockerfile`:
+
+- `predictor`: `uvicorn api.predictor:app --port 8001`, reachable only by the
+  backend. `models/` and `data/` are mounted **read-only** from the server.
+- `retrain`: `python src/14_rolling_retrain.py`, run monthly by cron as the
+  server user: `docker compose run --rm retrain && docker compose restart predictor`.
+
+`requirements.txt` pins `tensorflow-cpu==2.22.0`, `keras==3.15.1` and
+`scikit-learn==1.8.0`: the production model was saved with Keras 3.15.1 and
+the scaler with scikit-learn 1.8.0 (verified: the model loads and predicts on
+Linux with these versions, no scaler version warning). Update the pins
+together with the model if you retrain with newer libraries.
 
 ## Prediction response
 

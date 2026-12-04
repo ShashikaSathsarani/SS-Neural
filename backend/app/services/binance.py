@@ -31,7 +31,13 @@ class BinanceClient:
     async def fetch_klines(
         self, symbol: str, interval: str, limit: int = 300
     ) -> list[dict]:
-        """GET /api/v3/klines -> list of normalized kline dicts (time in seconds)."""
+        """GET /api/v3/klines -> list of normalized kline dicts (time in seconds).
+
+        ``time`` is the candle's OPEN time; ``closeTime`` is when it closes
+        (Binance gives the last millisecond, e.g. 10:59:59.999 for the 10:00
+        1h candle). The last candle returned is usually still forming — use
+        ``strategy.closed_klines`` before generating signals.
+        """
         data = await self._get(
             "/api/v3/klines",
             {"symbol": symbol, "interval": interval, "limit": limit},
@@ -44,6 +50,7 @@ class BinanceClient:
                 "low": float(k[3]),
                 "close": float(k[4]),
                 "volume": float(k[5]),
+                "closeTime": k[6] / 1000.0,
             }
             for k in data  # type: ignore[union-attr]
         ]

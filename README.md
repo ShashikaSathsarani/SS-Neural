@@ -9,34 +9,56 @@ service. It uses public market-data APIs; it does not place live orders.
 
 ```text
 frontend/                 React 19 + Vite dashboard
-  src/routes/             Home, Signals, Analytics, Converter, Portfolio, Settings
+  src/routes/             Home, ML Insights (/signals), Analytics (backtest), Converter,
+                          Portfolio (real paper-bot results), Settings
   src/components/         Dashboard cards, charts, LSTM prediction card
   src/lib/                REST/WebSocket clients, types, settings store
 backend/                  FastAPI app on port 8000
-  app/api/                 Market, signals, analytics, outcomes, trades,
-                           converter and ML proxy endpoints
-  app/services/            Binance client, indicators, strategy,
-                           persistent paper-trade manager and ML client
+  app/api/                 Auth, market, signals, analytics, outcomes, trades,
+                           portfolio, bot status, converter and ML proxy endpoints
+  app/services/            Binance client, indicators, strategy + backtests,
+                           paper-trade bot, portfolio, auth, ML client and
+                           live ML evaluator
+  app/db.py                Shared PostgreSQL connection pool
+  scripts/                 Accounts, JWT secret, SQLite migration, trade checks
 ML_Model/api/              Standalone LSTM service and rolling retraining pipeline
-memory-bank/               Project and model documentation
+deploy/                    Caddyfile (HTTPS) and backup script for Docker
+docker-compose.yml         Production stack (see DEPLOY.md)
+memory-bank/               Project, architecture, model and database documentation
+start_app.bat              Local one-click launcher (predictor, backend, frontend)
+stop_app.bat               Stops the three local services
 ```
 
 The browser talks only to the backend. The backend proxies ML requests to the
 separate TensorFlow service (default `http://localhost:8001`). The service
 separation keeps TensorFlow and model loading out of the main API process.
+Persistent data (paper trades and the ML prediction log) lives in PostgreSQL;
+market data and backtests are fetched/recomputed live.
 
 ## What is implemented
 
-- Live Binance market data, charts, signals, backtests and performance analytics.
-- Rule-based EMA/RSI/MACD signals with ATR-sized stops and targets. Strategy
-  settings are editable from the dashboard.
-- Background paper-trade monitoring for BTCUSDT, ETHUSDT, SOLUSDT and BNBUSDT.
-  Trades and their outcomes are stored in SQLite and exposed through `/api/trades`.
-- A BTC/USDT 1-hour LSTM direction prediction on the Signals page. The card
-  displays up/down probabilities, confidence-threshold status, market regime,
-  candle/model timestamps and the research disclaimer.
-- A fiat/crypto converter with live fiat rates and Binance crypto prices.
-- Binance WebSocket relay for live chart, ticker and depth streams.
+- **Login** for a few personal accounts (everyone sees the same data).
+- **Home:** live Binance chart (1m–1d) with signal markers, the Signal Engine
+  (latest 1h signal on closed candles with its result so far), the bot's Trade
+  Outcomes, a live order book and a performance summary.
+- Rule-based EMA/RSI/MACD signals with ATR-sized stops and a 2:1 target,
+  computed on **closed candles only** (no repainting).
+- **Paper-trading bot** for BTCUSDT, ETHUSDT, SOLUSDT and BNBUSDT on 1h: trades
+  new signals as they happen (no backfill), default strategy settings, stored
+  in PostgreSQL. No real orders.
+- **ML Insights:** BTC/USDT next-hour LSTM prediction (which candle, when the
+  result is known, provisional threshold, regime) and its **live track
+  record** (accuracy with margin of error vs the baseline, calibration,
+  per regime; the log trims itself: 90 days of detail, then daily summaries).
+- **Analytics:** backtest of the strategy on 5 coins and 4 timeframes with
+  honest accounting (open vs expired trades, combined equity curve, win rate
+  vs break-even).
+- **Portfolio:** the bot's real results as a $10,000 paper account, per coin,
+  with full trade history and a **live vs backtest** comparison.
+- **Converter:** fiat/crypto conversion with cached daily currency rates and
+  live Binance prices.
+- **Settings:** account and password change, per-browser strategy settings
+  (validated; the bot keeps the defaults), paper bot status, pop-up switch.
 
 The LSTM predicts direction only. It is not blended into rule-based signals,
 does not drive the paper-trade manager, and does not place orders. Its latest
@@ -45,6 +67,48 @@ is provisional and transaction costs can exceed the measured edge. Treat its
 output as experimental research, not financial advice or a profitable strategy.
 
 ## Run locally
+
+### Prerequisites
+
+1. **PostgreSQL** running locally (e.g. the postgresql.org Windows installer,
+   port 5432). Create an app user and database:
+
+   ```sql
+   CREATE USER your_app_user WITH PASSWORD 'your_password';
+   CREATE DATABASE your_database OWNER your_app_user;
+   ```
+
+2. **`backend/.env`**: copy `backend/.env.example` and set
+
+   ```text
+   DATABASE_URL=postgresql://your_app_user:your_password@localhost:5432/your_database
+   ```
+
+   `.env` is gitignored. URL-encode special characters in the password
+   (`@` → `%40`, `#` → `%23`). Tables are created automatically on first start.
+   `JWT_SECRET` (signs logins) is generated by `start_app.bat` if missing.
+3. **An account.** The app requires sign-in; everyone sees the same data.
+   Create users from the `backend` folder (password typed at a hidden prompt):
+
+   ```powershell
+   python scripts\manage_users.py add you@example.com "Your Name"
+   ```
+
+   Or set `SIGNUP_CODE` in `backend/.env` and share that invite code; people
+   can then create their own account on the login screen.
+4. A Python with TensorFlow for the predictor, a venv for the backend, and
+   Node.js for the frontend. Production model files under
+   `ML_Model\api\models\production\`.
+
+### One click (Windows)
+
+Run `start_app.bat` from the repo root. It finds your virtual environment,
+installs missing packages, checks the model and the PostgreSQL connection,
+opens the predictor, backend and frontend in their own windows and opens the
+ML Insights page (`/signals`) in your browser. `stop_app.bat` stops all three. The launcher does not start
+PostgreSQL itself.
+
+### Manually
 
 Start each service in its own terminal. Use a Python environment that has the
 dependencies for that service installed.
@@ -82,19 +146,41 @@ Vite proxies `/api` and `/ws` to the backend. Open `http://localhost:5173`.
 
 If the LSTM service is stopped or its model is unavailable, the rest of the
 dashboard remains usable; the prediction card reports why its prediction could
-not be loaded. The backend exposes `/api/docs` for the HTTP API documentation.
+not be loaded. In development the backend exposes
+`http://localhost:8000/docs` for the interactive HTTP API documentation
+(turned off in production).
+
+## Deploy (Docker)
+
+The hosted version runs as one Docker Compose stack: Caddy (HTTPS + the built
+frontend, forwarding `/api` and `/ws`), the backend, the ML predictor,
+PostgreSQL and a daily backup job; only ports 80/443 are public.
+
+```bash
+cp .env.example .env      # fill in DOMAIN, POSTGRES_PASSWORD, JWT_SECRET
+docker compose up -d --build
+docker compose exec backend python scripts/manage_users.py add you@example.com "Your Name"
+```
+
+Step-by-step server setup, retrain schedule, backups/restore and operations:
+**[DEPLOY.md](DEPLOY.md)**. `start_app.bat` stays the way to run it locally on Windows.
 
 ## Key API routes
 
 | Route | Purpose |
 | --- | --- |
+| `/api/auth/*` | Sign-up (invite code), login, logout, current user, change password |
 | `/api/market/*` | Binance candles, tickers and order-book depth |
 | `/api/signals`, `/api/analytics`, `/api/outcomes` | Rule-based signals, backtests and rolling-window outcomes |
 | `/api/trades`, `/api/trades/summary` | Persistent paper-trade history and counts |
+| `/api/portfolio` | Paper account, per-coin stats and live-vs-backtest comparison for the Portfolio page |
+| `/api/bot/status` | Paper bot heartbeat (Settings page) |
 | `/api/converter/rates`, `/api/converter/currencies` | Fiat/crypto rates and supported currencies |
 | `/api/ml/predict`, `/api/ml/health`, `/api/ml/model_info` | LSTM service proxy |
+| `/api/ml/history`, `/api/ml/performance` | Logged predictions and live accuracy |
 | `/ws` | Binance combined-stream relay |
 
 See the [backend README](backend/README.md) for request/response details and
-the [memory bank](memory-bank/) for system design and current project status.
+the [memory bank](memory-bank/) for system design and current project status
+([`database.md`](memory-bank/database.md) for the schema and connection).
 

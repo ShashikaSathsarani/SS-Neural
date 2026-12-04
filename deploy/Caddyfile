@@ -1,0 +1,27 @@
+# Caddy: HTTPS (automatic Let's Encrypt certificate for $DOMAIN), the built
+# frontend, and /api + /ws forwarded to the backend on the same address
+# (the login cookie is SameSite=Strict, so the site and API must share it).
+{$DOMAIN} {
+	encode zstd gzip
+
+	@backend path /api/* /ws /ws/*
+	handle @backend {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

@@ -190,8 +190,10 @@ export function useKlineStream(symbol: string, interval: string, limit = 600) {
       try {
         const r = await fetch(`/api/market/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`);
         if (!alive) return;
-        const data = (await r.json()) as Kline[];
-        setKlines(data);
+        // On an error (e.g. Binance unreachable) the body is {detail: "..."},
+        // not candles: keep the chart empty instead of crashing the page.
+        const data: unknown = r.ok ? await r.json() : null;
+        setKlines(Array.isArray(data) ? (data as Kline[]) : []);
         setLoading(false);
       } catch {
         if (alive) setLoading(false);
@@ -240,7 +242,7 @@ export function useTickerStream(symbol: string) {
     (async () => {
       try {
         const r = await fetch(`/api/market/ticker?symbol=${symbol}`);
-        if (!alive) return;
+        if (!alive || !r.ok) return; // error body is not a ticker; wait for the WS
         setTicker((await r.json()) as Ticker24h);
       } catch {
         /* handled by WS */
@@ -258,24 +260,37 @@ export function useTickerStream(symbol: string) {
   return ticker;
 }
 
+/** Order book snapshot plus the time (ms) it arrived in the browser. */
+export interface DepthSnapshot {
+  bids: [string, string][];
+  asks: [string, string][];
+  receivedAt: number;
+}
+
 /**
  * Real-time depth (order book) stream. Seeds from REST on mount, then
  * receives a full top-N snapshot every 100ms from the backend relay.
  * This is the simplest correct pattern — Binance's `@depth20@100ms`
  * stream sends ready-to-render partial book snapshots (no diffing
  * required).
+ *
+ * Each snapshot carries `receivedAt` so the UI can tell when the feed has
+ * stopped (frozen numbers would otherwise look live). Switching symbol
+ * clears the old book so another coin's prices are never shown.
  */
 export function useDepthStream(symbol: string, levels = 20) {
-  const [depth, setDepth] = useState<{ bids: [string, string][]; asks: [string, string][] } | null>(null);
+  const [depth, setDepth] = useState<DepthSnapshot | null>(null);
   const streamsParam = `depth:${symbol.toLowerCase()}:${levels}`;
 
   useEffect(() => {
     let alive = true;
+    setDepth(null);
     (async () => {
       try {
         const r = await fetch(`/api/market/depth?symbol=${symbol}&limit=${levels}`);
-        if (!alive) return;
-        setDepth((await r.json()) as { bids: [string, string][]; asks: [string, string][] });
+        if (!alive || !r.ok) return; // e.g. Binance error: keep waiting for the WS
+        const d = (await r.json()) as { bids: [string, string][]; asks: [string, string][] };
+        if (alive) setDepth({ bids: d.bids, asks: d.asks, receivedAt: Date.now() });
       } catch {
         /* handled by WS */
       }
@@ -286,7 +301,7 @@ export function useDepthStream(symbol: string, levels = 20) {
   }, [symbol, levels]);
 
   useRelay(streamsParam, {
-    onDepth: (d) => setDepth(d),
+    onDepth: (d) => setDepth({ bids: d.bids, asks: d.asks, receivedAt: Date.now() }),
   });
 
   return depth;
@@ -308,10 +323,11 @@ export function useManyTickerStream(symbols: string[]) {
     (async () => {
       try {
         const r = await fetch(`/api/market/tickers?symbols=${symbols.join(",")}`);
-        if (!alive) return;
-        const data = (await r.json()) as Ticker24h[];
+        if (!alive || !r.ok) return; // error body is not a list; wait for the WS
+        const data: unknown = await r.json();
+        if (!Array.isArray(data)) return;
         const map: Record<string, Ticker24h> = {};
-        for (const t of data) map[t.symbol] = t;
+        for (const t of data as Ticker24h[]) map[t.symbol] = t;
         setTickers(map);
       } catch {
         /* handled by WS */

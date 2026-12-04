@@ -8,6 +8,7 @@ import type {
   BacktestTrade,
   StrategySummary,
   StrategyParams,
+  LatestSignalStatus,
   MLPrediction,
   MLHealth,
   MLHistoryItem,
@@ -87,10 +88,12 @@ export const fetchDepth = (symbol: string, limit = 20) =>
   );
 
 export interface SignalsResponse {
-  signals: Signal[];
+  signals: Signal[]; // closed candles only (no repainting)
   latest: Signal | null;
-  snapshot: Snapshot | null;
+  latestStatus: LatestSignalStatus | null; // OPEN / TARGET / STOP / TIMEOUT now
+  snapshot: Snapshot | null; // indicators on the current (forming) candle
   recent: Signal[]; // last 5 reversed
+  lastClosedTime: number | null;
 }
 export const fetchSignals = (
   symbol: string,
@@ -120,6 +123,14 @@ export interface AnalyticsResponse {
   summary: StrategySummary;
   perSymbol: SymbolReport[];
   trades: BacktestTrade[];
+  /** One equity curve for all symbols together (closed trades, exit order). */
+  portfolio?: {
+    equity: { time: number; equity: number }[];
+    totalReturnPct: number;
+    maxDrawdownPct: number;
+    sharpe: number;
+    closedTrades: number;
+  };
 }
 export const fetchAnalytics = (
   symbols: string[],
@@ -131,17 +142,29 @@ export const fetchAnalytics = (
     `/api/analytics${qsWithStrategy({ symbols: symbols.join(","), interval, limit }, params)}`,
   );
 
+/** Freshness of one rate source (backend caches each one separately). */
+export interface RateSourceStatus {
+  available: boolean;
+  updatedAt: number | null; // when the source itself last changed (unix s)
+  fetchedAt: number | null; // when our backend last fetched it
+  stale: boolean; // refresh failed; serving the last good rates
+  error: string | null;
+}
 export interface ConverterRates {
   base: string;
   fiats: Record<string, number>;
   cryptos: Record<string, number>;
   updatedAt: number;
+  fiat?: RateSourceStatus;
+  crypto?: RateSourceStatus;
+  attribution?: { text: string; url: string };
 }
 export const fetchConverterRates = () =>
   getJSON<ConverterRates>(`/api/converter/rates`);
 
 export function useConverterRates(intervalMs = 60_000) {
-  // Refetch when the page mounts (FX drifts slowly; 60s is plenty).
+  // Crypto prices change every second; the backend caches them 30 s and
+  // currency rates 6 h, so polling every minute costs the sources nothing.
   return usePoll(() => fetchConverterRates(), [], intervalMs);
 }
 
@@ -162,6 +185,92 @@ export function useTrades(symbol?: string, intervalMs = 60_000, limit = 500) {
     [symbol ?? "all", limit],
     intervalMs,
   );
+}
+
+/* ---------- Portfolio (paper-trading bot's real results) ---------- */
+export interface CompareStats {
+  trades: number;
+  open: number;
+  closed: number;
+  winRate: number | null;
+  totalR: number;
+}
+export interface CompareBrief {
+  time: number;
+  closeTime?: number;
+  direction: "BUY" | "SELL";
+  status: string;
+  rMultiple: number;
+}
+export interface CompareRow {
+  symbol: string;
+  backtest: CompareStats;
+  live: CompareStats;
+  matched: number;
+  missed: CompareBrief[];
+  extra: CompareBrief[];
+  outcomeMismatches: {
+    time: number;
+    direction: "BUY" | "SELL";
+    live: { status: string; rMultiple: number };
+    backtest: { status: string; rMultiple: number };
+  }[];
+}
+export interface PortfolioResponse {
+  bot: { symbols: string[]; interval: string; firstTradeAt: number | null };
+  account: {
+    startEquity: number;
+    riskPerTrade: number;
+    balance: number;
+    totalReturnPct: number;
+    maxDrawdownPct: number;
+    equity: { time: number; equity: number }[];
+    summary: StrategySummary;
+  };
+  comparison: {
+    windowStart: number;
+    windowEnd: number | null;
+    clamped: boolean;
+    symbols: CompareRow[];
+    total: {
+      backtest: CompareStats;
+      live: CompareStats;
+      matched: number;
+      missed: number;
+      extra: number;
+      outcomeMismatches: number;
+    };
+    errors: Record<string, string>;
+  } | null;
+}
+export const fetchPortfolio = () => getJSON<PortfolioResponse>(`/api/portfolio`);
+/** Bot account + live-vs-backtest. The comparison is cached 2 min server-side. */
+export function usePortfolio(intervalMs = 120_000) {
+  return usePoll(() => fetchPortfolio(), [], intervalMs);
+}
+
+/* ---------- Paper bot status (Settings page) ---------- */
+export interface BotStatus {
+  mode: "paper";
+  running: boolean;
+  symbols: string[];
+  interval: string;
+  pollSeconds: number;
+  liveWindowCandles: number;
+  maxBars: number;
+  params: StrategyParams;
+  startedAt: number | null;
+  lastCheckAt: number | null;
+  lastCheckOk: boolean | null;
+  lastError: string | null;
+  lastErrorAt: number | null;
+  stale: boolean;
+  openTrades: number;
+  serverTime: number;
+}
+export const fetchBotStatus = () => getJSON<BotStatus>(`/api/bot/status`);
+export function useBotStatus(intervalMs = 30_000) {
+  return usePoll(() => fetchBotStatus(), [], intervalMs);
 }
 
 export interface OutcomesResponse {

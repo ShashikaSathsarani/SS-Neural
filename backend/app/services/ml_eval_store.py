@@ -3,111 +3,108 @@
 Every hourly prediction is logged here, later compared with what the market
 actually did, and finally trimmed so the log never grows forever.
 
-Lifecycle of one row in ``predictions``:
+Lifecycle of one row in ``ml_predictions``:
 
     PENDING  -> logged; waiting for the NEXT hourly candle to close
     RESOLVED -> next close known; ``actual`` (UP/DOWN) and ``correct`` filled
     EXPIRED  -> could not be resolved (e.g. the app was off for too long)
 
 "Actually went UP" uses exactly the training target of the LSTM:
-next candle's close > the predicted candle's close (ties count as DOWN).
+next candle's close > the close of the candle the prediction was made from (ties count as DOWN).
 
 Log trimming (``trim``)
 -----------------------
 * Detailed rows older than ``ml_log_retention_days`` (default 90) are folded
-  into one compact row per UTC day in ``daily_summary`` and then deleted.
+  into one compact row per UTC day in ``ml_daily_summary`` and then deleted.
 * Daily summaries older than ``ml_summary_retention_days`` (default 730) are
   deleted too.
-* The file is VACUUMed afterwards so the freed space is given back to disk.
+* Freed space is reclaimed by PostgreSQL's autovacuum (no manual VACUUM).
 
 The daily summaries keep only counts (confusion matrix, calibration buckets,
 per-regime hits), which is enough to keep computing ALL-TIME accuracy,
 balanced accuracy, baseline and calibration after the detailed rows are gone.
 At 24 predictions/day the detailed table holds ~2,200 rows at most.
 
-Storage: SQLite at backend/data/ml_eval.db (same folder and approach as the
-paper-trading store, trades.db). Times are unix seconds, UTC.
+Storage: PostgreSQL tables ml_predictions, ml_daily_summary and ml_meta, in
+the same database as ``trades`` (connection from DATABASE_URL, see app/db.py).
+Migrated from SQLite (backend/data/ml_eval.db); old rows can be copied with
+scripts/migrate_sqlite_to_pg.py. Times are unix seconds, UTC.
 """
 from __future__ import annotations
 
-import json
 import math
-import os
-import sqlite3
-import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
-_DB_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data")
-_DB_PATH = os.path.join(_DB_DIR, "ml_eval.db")
+import psycopg
+from psycopg.types.json import Jsonb
 
-_lock = threading.Lock()
+from ..db import connection
 
 HOUR = 3600
 DAY = 86400
 CALIB_BUCKET = 0.05  # calibration bucket width for P(up)
 
 
-# ── connection / schema ──────────────────────────────────────────────────────
-
-def _connect() -> sqlite3.Connection:
-    os.makedirs(_DB_DIR, exist_ok=True)
-    conn = sqlite3.connect(_DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
-
+# ── schema ───────────────────────────────────────────────────────────────────
 
 def init_db() -> None:
-    with _lock, _connect() as conn:
+    """Create the tables if they don't exist. Called once on startup.
+
+    Types vs the SQLite version: REAL -> DOUBLE PRECISION (PostgreSQL's REAL
+    keeps only ~6 digits), INTEGER times -> BIGINT, correct -> BOOLEAN,
+    JSON text -> JSONB (stored as real JSON, queryable in SQL).
+    """
+    with connection() as conn:
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS predictions (
-                candle_time     INTEGER PRIMARY KEY, -- open time of the closed candle used
-                close_price     REAL    NOT NULL,    -- its close
-                prob_up         REAL    NOT NULL,
-                prediction      TEXT    NOT NULL,    -- UP | DOWN (raw 0.5 cut-off)
-                signal          TEXT    NOT NULL,    -- UP | DOWN | NO_SIGNAL
-                regime          TEXT,
-                conf_threshold  REAL,
+            CREATE TABLE IF NOT EXISTS ml_predictions (
+                candle_time      BIGINT PRIMARY KEY,         -- open time of the closed candle used
+                close_price      DOUBLE PRECISION NOT NULL,  -- its close
+                prob_up          DOUBLE PRECISION NOT NULL,
+                prediction       TEXT    NOT NULL,           -- UP | DOWN (raw 0.5 cut-off)
+                signal           TEXT    NOT NULL,           -- UP | DOWN | NO_SIGNAL
+                regime           TEXT,
+                conf_threshold   DOUBLE PRECISION,
                 model_trained_on TEXT,
-                logged_at       REAL    NOT NULL,
-                status          TEXT    NOT NULL DEFAULT 'PENDING',
-                next_close      REAL,
-                actual          TEXT,                -- UP | DOWN
-                correct         INTEGER,             -- 1 | 0 (raw prediction vs actual)
-                resolved_at     REAL
+                logged_at        DOUBLE PRECISION NOT NULL,
+                status           TEXT    NOT NULL DEFAULT 'PENDING',  -- PENDING|RESOLVED|EXPIRED
+                next_close       DOUBLE PRECISION,
+                actual           TEXT,                       -- UP | DOWN
+                correct          BOOLEAN,                    -- raw prediction vs actual
+                resolved_at      DOUBLE PRECISION
             )
             """
         )
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_pred_status ON predictions(status)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ml_pred_status ON ml_predictions(status)"
+        )
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS daily_summary (
-                day      TEXT PRIMARY KEY,           -- YYYY-MM-DD (UTC, by candle_time)
+            CREATE TABLE IF NOT EXISTS ml_daily_summary (
+                day      TEXT PRIMARY KEY,                   -- YYYY-MM-DD (UTC, by candle_time)
                 n        INTEGER NOT NULL,
-                agg_json TEXT    NOT NULL            -- see empty_agg()
+                agg_json JSONB   NOT NULL                    -- see empty_agg()
             )
             """
         )
         conn.execute(
-            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS ml_meta (key TEXT PRIMARY KEY, value JSONB NOT NULL)"
         )
-        conn.commit()
 
 
-def _set_meta(conn: sqlite3.Connection, key: str, value: Any) -> None:
+def _set_meta(conn: psycopg.Connection, key: str, value: Any) -> None:
     conn.execute(
-        "INSERT INTO meta(key, value) VALUES(?, ?) "
+        "INSERT INTO ml_meta(key, value) VALUES(%s, %s) "
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (key, json.dumps(value)),
+        (key, Jsonb(value)),
     )
 
 
-def _get_meta(conn: sqlite3.Connection, key: str, default: Any = None) -> Any:
-    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
-    return json.loads(row["value"]) if row else default
+def _get_meta(conn: psycopg.Connection, key: str, default: Any = None) -> Any:
+    row = conn.execute("SELECT value FROM ml_meta WHERE key = %s", (key,)).fetchone()
+    return row["value"] if row else default  # JSONB comes back already decoded
 
 
 # ── writing ──────────────────────────────────────────────────────────────────
@@ -126,13 +123,14 @@ def log_prediction(pred: dict) -> bool:
     """
     candle_time = _iso_to_unix(pred["signal_candle_time"])
     now = time.time()
-    with _lock, _connect() as conn:
+    with connection() as conn:
         cur = conn.execute(
             """
-            INSERT OR IGNORE INTO predictions
+            INSERT INTO ml_predictions
               (candle_time, close_price, prob_up, prediction, signal, regime,
                conf_threshold, model_trained_on, logged_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (candle_time) DO NOTHING
             """,
             (
                 candle_time,
@@ -146,18 +144,18 @@ def log_prediction(pred: dict) -> bool:
                 now,
             ),
         )
-        if cur.rowcount and _get_meta(conn, "logging_since") is None:
+        inserted = cur.rowcount > 0
+        if inserted and _get_meta(conn, "logging_since") is None:
             _set_meta(conn, "logging_since", candle_time)
-        conn.commit()
-        return cur.rowcount > 0
+        return inserted
 
 
-def due_pending(now: float | None = None) -> list[sqlite3.Row]:
+def due_pending(now: float | None = None) -> list[dict]:
     """Pending predictions whose NEXT candle has closed (candle_time + 2h)."""
     now = time.time() if now is None else now
-    with _lock, _connect() as conn:
+    with connection() as conn:
         return conn.execute(
-            "SELECT * FROM predictions WHERE status = 'PENDING' AND candle_time + ? <= ? "
+            "SELECT * FROM ml_predictions WHERE status = 'PENDING' AND candle_time + %s <= %s "
             "ORDER BY candle_time",
             (2 * HOUR, now),
         ).fetchall()
@@ -166,25 +164,23 @@ def due_pending(now: float | None = None) -> list[sqlite3.Row]:
 def resolve(candle_time: int, close_price: float, next_close: float,
             prediction: str) -> None:
     actual = "UP" if next_close > close_price else "DOWN"
-    with _lock, _connect() as conn:
+    with connection() as conn:
         conn.execute(
-            "UPDATE predictions SET status='RESOLVED', next_close=?, actual=?, "
-            "correct=?, resolved_at=? WHERE candle_time=? AND status='PENDING'",
-            (next_close, actual, int(actual == prediction), time.time(), candle_time),
+            "UPDATE ml_predictions SET status='RESOLVED', next_close=%s, actual=%s, "
+            "correct=%s, resolved_at=%s WHERE candle_time=%s AND status='PENDING'",
+            (next_close, actual, actual == prediction, time.time(), candle_time),
         )
-        conn.commit()
 
 
 def expire(candle_times: Iterable[int]) -> None:
     ids = [(int(t),) for t in candle_times]
     if not ids:
         return
-    with _lock, _connect() as conn:
-        conn.executemany(
-            "UPDATE predictions SET status='EXPIRED' WHERE candle_time=? AND status='PENDING'",
+    with connection() as conn, conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE ml_predictions SET status='EXPIRED' WHERE candle_time=%s AND status='PENDING'",
             ids,
         )
-        conn.commit()
 
 
 # ── aggregation (shared by live stats and daily summaries) ───────────────────
@@ -201,7 +197,7 @@ def empty_agg() -> dict:
     }
 
 
-def _add_row(agg: dict, r: sqlite3.Row | dict) -> None:
+def _add_row(agg: dict, r: Mapping[str, Any]) -> None:
     pred_up = r["prediction"] == "UP"
     act_up = r["actual"] == "UP"
     p = float(r["prob_up"])
@@ -297,7 +293,7 @@ def finalize(agg: dict) -> dict:
 
 # ── reading ──────────────────────────────────────────────────────────────────
 
-def _row_dict(r: sqlite3.Row) -> dict:
+def _row_dict(r: Mapping[str, Any]) -> dict:
     d = dict(r)
     d["candle_time_iso"] = datetime.fromtimestamp(d["candle_time"], timezone.utc).isoformat()
     d["correct"] = None if d["correct"] is None else bool(d["correct"])
@@ -305,18 +301,18 @@ def _row_dict(r: sqlite3.Row) -> dict:
 
 
 def history(limit: int = 50) -> list[dict]:
-    with _lock, _connect() as conn:
+    with connection() as conn:
         rows = conn.execute(
-            "SELECT * FROM predictions ORDER BY candle_time DESC LIMIT ?", (limit,)
+            "SELECT * FROM ml_predictions ORDER BY candle_time DESC LIMIT %s", (limit,)
         ).fetchall()
     return [_row_dict(r) for r in rows]
 
 
-def _agg_since(conn: sqlite3.Connection, since: float) -> dict:
+def _agg_since(conn: psycopg.Connection, since: float) -> dict:
     agg = empty_agg()
     for r in conn.execute(
-        "SELECT prediction, signal, actual, prob_up, regime FROM predictions "
-        "WHERE status = 'RESOLVED' AND candle_time >= ?",
+        "SELECT prediction, signal, actual, prob_up, regime FROM ml_predictions "
+        "WHERE status = 'RESOLVED' AND candle_time >= %s",
         (since,),
     ):
         _add_row(agg, r)
@@ -326,7 +322,7 @@ def _agg_since(conn: sqlite3.Connection, since: float) -> dict:
 def performance(retention_days: int, summary_retention_days: int,
                 now: float | None = None) -> dict:
     now = time.time() if now is None else now
-    with _lock, _connect() as conn:
+    with connection() as conn:
         windows = {
             "24h": finalize(_agg_since(conn, now - DAY)),
             "7d": finalize(_agg_since(conn, now - 7 * DAY)),
@@ -337,18 +333,21 @@ def performance(retention_days: int, summary_retention_days: int,
         # counted twice.
         all_time = _agg_since(conn, 0)
         oldest_summary = None
-        for r in conn.execute("SELECT day, agg_json FROM daily_summary ORDER BY day"):
+        for r in conn.execute("SELECT day, agg_json FROM ml_daily_summary ORDER BY day"):
             oldest_summary = oldest_summary or r["day"]
-            all_time = merge_agg(all_time, json.loads(r["agg_json"]))
+            all_time = merge_agg(all_time, r["agg_json"])
         windows["all_time"] = finalize(all_time)
 
         counts = {
             row["status"]: row["c"]
             for row in conn.execute(
-                "SELECT status, COUNT(*) AS c FROM predictions GROUP BY status"
+                "SELECT status, COUNT(*) AS c FROM ml_predictions GROUP BY status"
             )
         }
-        summary_days = conn.execute("SELECT COUNT(*) FROM daily_summary").fetchone()[0]
+        # Rows are dicts now, so the count needs a name (was .fetchone()[0])
+        summary_days = conn.execute(
+            "SELECT COUNT(*) AS c FROM ml_daily_summary"
+        ).fetchone()["c"]
         since = _get_meta(conn, "logging_since")
         last_trim = _get_meta(conn, "last_trim")
 
@@ -370,9 +369,10 @@ def performance(retention_days: int, summary_retention_days: int,
             "summary_days": summary_retention_days,
         },
         "definition": (
-            "Correct = predicted direction matches whether the next hourly "
-            "close was above the predicted candle's close (the model's "
-            "training target). Ties count as DOWN."
+            "Correct = the predicted direction matches what the predicted "
+            "candle did: UP if it closed above the previous candle's close "
+            "(the model's training target), otherwise DOWN (ties count as "
+            "DOWN)."
         ),
     }
 
@@ -392,52 +392,45 @@ def trim(retention_days: int, summary_retention_days: int,
         (now - summary_retention_days * DAY) // DAY * DAY, timezone.utc
     ).strftime("%Y-%m-%d")
 
-    with _lock:
-        conn = _connect()
-        try:
-            rows = conn.execute(
-                "SELECT candle_time, prediction, signal, actual, prob_up, regime "
-                "FROM predictions WHERE status = 'RESOLVED' AND candle_time < ?",
-                (cutoff,),
-            ).fetchall()
-            by_day: dict[str, dict] = {}
-            for r in rows:
-                day = datetime.fromtimestamp(r["candle_time"], timezone.utc).strftime("%Y-%m-%d")
-                _add_row(by_day.setdefault(day, empty_agg()), r)
+    # One transaction: if anything fails, nothing is deleted.
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT candle_time, prediction, signal, actual, prob_up, regime "
+            "FROM ml_predictions WHERE status = 'RESOLVED' AND candle_time < %s",
+            (cutoff,),
+        ).fetchall()
+        by_day: dict[str, dict] = {}
+        for r in rows:
+            day = datetime.fromtimestamp(r["candle_time"], timezone.utc).strftime("%Y-%m-%d")
+            _add_row(by_day.setdefault(day, empty_agg()), r)
 
-            for day, agg in by_day.items():
-                old = conn.execute(
-                    "SELECT agg_json FROM daily_summary WHERE day = ?", (day,)
-                ).fetchone()
-                if old:  # never lose counts if a day is summarised twice
-                    agg = merge_agg(json.loads(old["agg_json"]), agg)
-                conn.execute(
-                    "INSERT INTO daily_summary(day, n, agg_json) VALUES(?, ?, ?) "
-                    "ON CONFLICT(day) DO UPDATE SET n = excluded.n, agg_json = excluded.agg_json",
-                    (day, agg["n"], json.dumps(agg)),
-                )
+        for day, agg in by_day.items():
+            old = conn.execute(
+                "SELECT agg_json FROM ml_daily_summary WHERE day = %s FOR UPDATE", (day,)
+            ).fetchone()
+            if old:  # never lose counts if a day is summarised twice
+                agg = merge_agg(old["agg_json"], agg)
+            conn.execute(
+                "INSERT INTO ml_daily_summary(day, n, agg_json) VALUES(%s, %s, %s) "
+                "ON CONFLICT(day) DO UPDATE SET n = excluded.n, agg_json = excluded.agg_json",
+                (day, agg["n"], Jsonb(agg)),
+            )
 
-            # Detailed rows: resolved ones were summarised above; pending and
-            # expired ones that old can never count, so they just go.
-            deleted_rows = conn.execute(
-                "DELETE FROM predictions WHERE candle_time < ?", (cutoff,)
-            ).rowcount
-            deleted_days = conn.execute(
-                "DELETE FROM daily_summary WHERE day < ?", (summary_cutoff_day,)
-            ).rowcount
-            result = {
-                "at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
-                "summarised_days": len(by_day),
-                "deleted_rows": deleted_rows,
-                "deleted_summary_days": deleted_days,
-            }
-            _set_meta(conn, "last_trim", result)
-            conn.commit()
-            if deleted_rows or deleted_days:
-                conn.execute("VACUUM")  # give the freed space back to disk
-                # In WAL mode the vacuumed copy sits in the -wal file until a
-                # checkpoint; TRUNCATE writes it back and empties the WAL.
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        finally:
-            conn.close()
+        # Detailed rows: resolved ones were summarised above; pending and
+        # expired ones that old can never count, so they just go.
+        deleted_rows = conn.execute(
+            "DELETE FROM ml_predictions WHERE candle_time < %s", (cutoff,)
+        ).rowcount
+        deleted_days = conn.execute(
+            "DELETE FROM ml_daily_summary WHERE day < %s", (summary_cutoff_day,)
+        ).rowcount
+        result = {
+            "at": datetime.fromtimestamp(now, timezone.utc).isoformat(),
+            "summarised_days": len(by_day),
+            "deleted_rows": deleted_rows,
+            "deleted_summary_days": deleted_days,
+        }
+        _set_meta(conn, "last_trim", result)
+        # No VACUUM: PostgreSQL's autovacuum reclaims the space by itself
+        # (and VACUUM can't run inside a transaction anyway).
     return result

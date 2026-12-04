@@ -94,19 +94,25 @@ def test_analyze_detects_buy_cross():
         assert set(s) == {
             "time", "symbol", "direction", "entry", "stop", "target",
             "confidence", "atr", "rsi", "emaFast", "emaSlow",
+            "closeTime",  # entry time = signal candle's close (added 2026-12-01)
         }
 
 
-def test_backtest_timeout_not_pushed_to_equity():
+def test_backtest_timeout_is_a_closed_trade():
     klines = _flat_klines(80)
     sig = _signal(klines[10]["time"])  # BUY, stop 90 / target 120
     result = backtest(klines, [sig], {"maxBars": 60, "startEquity": 10000, "riskPerTrade": 0.02})
 
-    # No wick ever reaches stop/target -> not resolved -> equity unchanged.
-    assert result["equity"] == [{"time": sig["time"], "equity": 10000.0}]
+    # No wick reaches stop/target within 60 candles -> expired at candle 70's
+    # close. It is a closed trade (0R here), so the equity curve records it.
     assert result["trades"][0]["status"] == "TIMEOUT"
     assert result["trades"][0]["outcome"] == "timeout"
     assert result["trades"][0]["rMultiple"] == 0.0
+    assert result["trades"][0]["exitTime"] == klines[70]["time"]
+    assert result["equity"] == [
+        {"time": sig["time"], "equity": 10000.0},
+        {"time": klines[70]["time"], "equity": 10000.0},
+    ]
 
 
 def test_backtest_target_pushes_equity():

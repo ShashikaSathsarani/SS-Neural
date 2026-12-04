@@ -1,0 +1,13 @@
+# ML predictor + monthly retrain (used by ML_Model/api/Dockerfile).
+# keras and scikit-learn are pinned to the versions the production model
+# (models/production/lstm_current.keras, keras 3.15.1) and its scaler
+# (lstm_current_scaler.pkl, scikit-learn 1.8.0) were saved with.
+tensorflow-cpu==2.22.0
+keras==3.15.1
+scikit-learn==1.8.0
+joblib>=1.4
+numpy>=1.26
+pandas>=2.2
+requests>=2.31
+fastapi>=0.111
+uvicorn[standard]>=0.30

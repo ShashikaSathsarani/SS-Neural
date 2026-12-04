@@ -9,3 +9,44 @@ Thumbs.db
 # Per-project ignores (see backend/.gitignore and frontend/.gitignore)
 backend/.venv/
 backend/__pycache__/
+
+# Python caches anywhere (ML_Model included)
+__pycache__/
+*.py[cod]
+
+# Docker deployment: server settings and database backups
+.env
+backups/
+
+# Settings files with secrets: any .env or .env.* (templates stay tracked)
+.env.*
+!.env.example
+
+# Local Python environments, packaging and tool caches (any folder)
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local Docker Compose overrides
+docker-compose.override.yml
+
+# ML: files produced by the scripts (regenerated or runtime-only).
+# Written by 14_rolling_retrain.py on every retrain and never read (37 MB):
+ML_Model/api/data/live/features_rolling.csv
+# Output of the research feature/regime scripts (04, 05); not used by the app (46 MB):
+ML_Model/api/data/processed/btc_usdt_1h_regime_inputs.csv
+# Research training outputs (08_*, 13_* scripts); not used by the app:
+ML_Model/api/results/
+# Retrain audit log, written on the machine that runs the retrain:
+ML_Model/api/logs/*
+!ML_Model/api/logs/.gitkeep
+# Previous models copied here by each retrain:
+ML_Model/api/models/archive/*
+!ML_Model/api/models/archive/.gitkeep
+# KEEP tracked (the app needs them on a fresh server):
+#   models/production/* (served model), data/live/candles_rolling.csv (retrain
+#   history), data/live/vol_threshold.json (predictor), and
+#   data/processed/btc_usdt_1h_clean.csv (bootstrap source).

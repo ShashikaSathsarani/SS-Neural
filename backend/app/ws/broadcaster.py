@@ -27,6 +27,7 @@ import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..config import settings
+from ..services import auth
 
 logger = logging.getLogger("ss-neural.ws")
 
@@ -163,6 +164,11 @@ hub = Hub()
 
 @router.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket) -> None:
+    # Same login as the REST API: the browser sends the ssn_session cookie
+    # with the WebSocket handshake. 1008 = policy violation (not signed in).
+    if auth.websocket_user(websocket) is None:
+        await websocket.close(code=1008)
+        return
     streams_param = websocket.query_params.get("streams", "")
     if not streams_param:
         await websocket.close(code=1008)

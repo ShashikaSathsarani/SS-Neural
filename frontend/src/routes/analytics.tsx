@@ -48,6 +48,8 @@ function AnalyticsPage() {
   const summary = data?.summary;
   const perSymbol = data?.perSymbol ?? [];
   const trades = data?.trades ?? [];
+  // With a R:R target, wins of +R:R and losses of -1R break even at 1/(1+R:R).
+  const breakEven = 100 / (1 + params.rrRatio);
 
   return (
     <div className="flex min-h-screen w-full">
@@ -62,9 +64,12 @@ function AnalyticsPage() {
                   Strategy Analytics
                 </h1>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Aggregated across {SYMBOLS.length} symbols · EMA/RSI/MACD
-                  engine · 2:1 R:R · ATR-sized stops · 2% risk per trade ·
-                  computed live by the Python backend.
+                  Backtest on the last 600 closed candles of {SYMBOLS.length}{" "}
+                  symbols · EMA/RSI/MACD engine · {params.rrRatio}:1 R:R ·
+                  ATR-sized stops · trades expire after 60 candles · computed
+                  live by the Python backend. Statistics use closed trades
+                  (TP, SL and expired); open trades are listed but not
+                  counted.
                 </p>
               </div>
               <div className="flex items-center gap-1 rounded-lg border bg-background/40 p-1">
@@ -108,8 +113,14 @@ function AnalyticsPage() {
               <StatCard
                 label="Win Rate"
                 value={`${summary.winRate.toFixed(1)}%`}
-                hint={`decided = ${summary.wins + summary.losses}`}
-                tone={summary.winRate >= 50 ? "profit" : "loss"}
+                hint={`break-even ≈ ${breakEven.toFixed(0)}% at ${params.rrRatio}:1 · TP ${summary.wins} · SL ${summary.losses} · exp. ${summary.timeouts}`}
+                tone={
+                  summary.closed === 0
+                    ? undefined
+                    : summary.winRate >= breakEven
+                      ? "profit"
+                      : "loss"
+                }
               />
               <StatCard
                 label="Profit Factor"
@@ -138,7 +149,7 @@ function AnalyticsPage() {
               <StatCard
                 label="Expectancy"
                 value={`${summary.expectancyR >= 0 ? "+" : ""}${summary.expectancyR.toFixed(2)}R`}
-                hint="per decided trade"
+                hint="average R per closed trade"
                 tone={summary.expectancyR >= 0 ? "profit" : "loss"}
               />
               <StatCard
@@ -188,17 +199,13 @@ function AnalyticsPage() {
                         <th className="py-2 pr-4 text-right">Win Rate</th>
                         <th className="py-2 pr-4 text-right">Total R</th>
                         <th className="py-2 pr-4 text-right">Avg R</th>
-                        <th className="py-2 pr-4 text-right">Wins / Losses</th>
-                        <th className="py-2 pr-4 text-right">Status</th>
+                        <th className="py-2 pr-4 text-right">TP / SL / Exp.</th>
+                        <th className="py-2 pr-4 text-right">Open</th>
                       </tr>
                     </thead>
                     <tbody>
                       {perSymbol.map((r) => (
-                        <PerSymbolRow
-                          key={r.symbol}
-                          r={r}
-                          interval={interval}
-                        />
+                        <PerSymbolRow key={r.symbol} r={r} />
                       ))}
                     </tbody>
                   </table>
@@ -207,8 +214,13 @@ function AnalyticsPage() {
 
               <div className="lg:col-span-12">
                 <EquityCurveCard
-                  equity={bestEquity(perSymbol)}
-                  totalReturnPct={bestReturn(perSymbol)}
+                  equity={data?.portfolio?.equity}
+                  totalReturnPct={data?.portfolio?.totalReturnPct}
+                  subtitle={`All ${SYMBOLS.length} symbols combined · $10,000 start · 2% risk per trade · ${data?.portfolio?.closedTrades ?? 0} closed trades in the order they closed${
+                    data?.portfolio
+                      ? ` · max drawdown ${data.portfolio.maxDrawdownPct.toFixed(1)}%`
+                      : ""
+                  }`}
                 />
               </div>
 
@@ -235,7 +247,7 @@ function AnalyticsPage() {
                                 color: "#EF4444",
                               },
                               {
-                                name: "Timeout",
+                                name: "Expired",
                                 value: summary.outcomeCounts.TIMEOUT,
                                 color: "#8892A4",
                               },
@@ -263,7 +275,7 @@ function AnalyticsPage() {
                                 color: "#EF4444",
                               },
                               {
-                                name: "Timeout",
+                                name: "Expired",
                                 value: summary.outcomeCounts.TIMEOUT,
                                 color: "#8892A4",
                               },
@@ -301,11 +313,11 @@ function AnalyticsPage() {
                       />
                       <Legend
                         color="#8892A4"
-                        label={`Timeout (${summary.outcomeCounts.TIMEOUT})`}
+                        label={`Expired after 60 candles (${summary.outcomeCounts.TIMEOUT})`}
                       />
                       <Legend
                         color="#C9A96E"
-                        label={`Open (${summary.outcomeCounts.OPEN})`}
+                        label={`Open, still running (${summary.outcomeCounts.OPEN})`}
                       />
                     </div>
                   </div>
@@ -315,7 +327,10 @@ function AnalyticsPage() {
                   <div className="mb-3 flex items-center gap-2">
                     <Gauge className="h-4 w-4 text-gold" />
                     <h3 className="text-sm font-semibold">
-                      R-multiple distribution
+                      R-multiple distribution{" "}
+                      <span className="font-normal text-muted-foreground">
+                        · closed trades
+                      </span>
                     </h3>
                   </div>
                   <div className="h-64">
@@ -381,9 +396,10 @@ function AnalyticsPage() {
                       Confidence calibration
                     </h3>
                     <p className="text-[11px] text-muted-foreground">
-                      Does higher confidence actually produce higher win rate?
-                      Bars are win rate per confidence band; numbers above show
-                      how many decided trades landed there.
+                      Does higher confidence actually produce a higher win
+                      rate? Bars are the win rate (closed trades with R &gt; 0)
+                      per confidence band; hover to see how many closed trades
+                      landed there.
                     </p>
                   </div>
                 </div>
@@ -437,7 +453,7 @@ function AnalyticsPage() {
                         {summary.confidenceBands.map((b, i) => (
                           <Cell
                             key={i}
-                            fill={b.winRate >= 50 ? "#22C55E" : "#EF4444"}
+                            fill={b.winRate >= breakEven ? "#22C55E" : "#EF4444"}
                             fillOpacity={b.trades === 0 ? 0.25 : 1}
                           />
                         ))}
@@ -459,8 +475,8 @@ function AnalyticsPage() {
                   <table className="w-full min-w-[920px] text-left text-sm">
                     <thead className="text-[11px] uppercase tracking-wider text-muted-foreground">
                       <tr className="border-b">
-                        <th className="py-2 pr-4">Entry Time</th>
-                        <th className="py-2 pr-4">Exit Time</th>
+                        <th className="py-2 pr-4">Entered</th>
+                        <th className="py-2 pr-4">Exited</th>
                         <th className="py-2 pr-4">Symbol</th>
                         <th className="py-2 pr-4">Dir</th>
                         <th className="py-2 pr-4 text-right">Entry</th>
@@ -497,22 +513,23 @@ function AnalyticsPage() {
   );
 }
 
-function PerSymbolRow({ r, interval }: { r: SymbolReport; interval: string }) {
+function PerSymbolRow({ r }: { r: SymbolReport }) {
   if (!r.summary) {
     return (
       <tr className="border-b border-white/5 last:border-0 text-xs text-muted-foreground">
         <td className="py-3 pr-4 font-medium text-white">
           {r.symbol.replace("USDT", "/USDT")}
         </td>
-        <td colSpan={6} className="py-3 pr-4">
-          {r.error ? "Binance error" : "No qualifying signals"}
+        <td colSpan={6} className={`py-3 pr-4 ${r.error ? "text-loss" : ""}`}>
+          {r.error ? "Binance error: no data for this symbol" : "No qualifying signals"}
         </td>
       </tr>
     );
   }
   const s = r.summary;
-  const symStat = s.perSymbol.find((p) => p.symbol === r.symbol);
-  const totalR = symStat?.totalR ?? 0;
+  const st = s.perSymbol.find((p) => p.symbol === r.symbol);
+  const totalR = st?.totalR ?? 0;
+  const hasClosed = (st?.closed ?? 0) > 0;
   return (
     <tr className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
       <td className="py-3 pr-4 font-medium">
@@ -520,31 +537,31 @@ function PerSymbolRow({ r, interval }: { r: SymbolReport; interval: string }) {
       </td>
       <td className="py-3 pr-4 text-right font-mono-data">{s.trades}</td>
       <td className="py-3 pr-4 text-right font-mono-data">
-        <span className={s.winRate >= 50 ? "text-profit" : "text-loss"}>
-          {s.winRate.toFixed(0)}%
-        </span>
+        {hasClosed ? (
+          <span className={totalR >= 0 ? "text-profit" : "text-loss"}>
+            {s.winRate.toFixed(0)}%
+          </span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
       </td>
       <td
         className={`py-3 pr-4 text-right font-mono-data ${totalR >= 0 ? "text-profit" : "text-loss"}`}
       >
+        {totalR >= 0 ? "+" : ""}
         {totalR.toFixed(2)}
       </td>
       <td className="py-3 pr-4 text-right font-mono-data text-muted-foreground">
-        {(symStat?.avgR ?? 0).toFixed(2)}
+        {(st?.avgR ?? 0).toFixed(2)}
       </td>
       <td className="py-3 pr-4 text-right font-mono-data">
-        <span className="text-profit">{s.wins}</span>
+        <span className="text-profit">{st?.tp ?? s.wins}</span>
         <span className="text-muted-foreground"> / </span>
-        <span className="text-loss">{s.losses}</span>
+        <span className="text-loss">{st?.sl ?? s.losses}</span>
+        <span className="text-muted-foreground"> / {st?.expired ?? s.timeouts}</span>
       </td>
-      <td className="py-3 pr-4 text-right">
-        {r.error ? (
-          <span className="text-[10px] text-loss">error</span>
-        ) : (
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            {interval}
-          </span>
-        )}
+      <td className="py-3 pr-4 text-right font-mono-data text-gold">
+        {st?.open ?? s.open}
       </td>
     </tr>
   );
@@ -556,23 +573,28 @@ function LedgerRow({ t }: { t: BacktestTrade }) {
       <CheckCircle2 className="inline h-3.5 w-3.5 text-profit" />
     ) : t.status === "STOP" ? (
       <XCircle className="inline h-3.5 w-3.5 text-loss" />
-    ) : (
+    ) : t.status === "OPEN" ? (
       <Clock className="inline h-3.5 w-3.5 text-gold" />
+    ) : (
+      <Clock className="inline h-3.5 w-3.5 text-muted-foreground" />
     );
+  const label =
+    t.status === "TARGET"
+      ? "tp"
+      : t.status === "STOP"
+        ? "sl"
+        : t.status === "OPEN"
+          ? "open"
+          : "expired";
+  const isOpen = t.status === "OPEN";
   const digits = t.signal.entry > 100 ? 2 : 4;
   return (
     <tr className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
       <td className="py-2.5 pr-4 font-mono-data text-xs text-muted-foreground">
-        {new Date(t.signal.time * 1000).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-        })}
+        {fmtDateTime(t.signal.closeTime ?? t.signal.time)}
       </td>
       <td className="py-2.5 pr-4 font-mono-data text-xs text-muted-foreground">
-        {new Date(t.exitTime * 1000).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-        })}
+        {isOpen ? "—" : fmtDateTime(t.exitTime)}
       </td>
       <td className="py-2.5 pr-4">
         {t.signal.symbol.replace("USDT", "/USDT")}
@@ -586,7 +608,7 @@ function LedgerRow({ t }: { t: BacktestTrade }) {
         {t.signal.entry.toFixed(digits)}
       </td>
       <td className="py-2.5 pr-4 text-right font-mono-data">
-        {t.status === "OPEN" ? "—" : t.exitPrice.toFixed(digits)}
+        {isOpen ? "—" : t.exitPrice.toFixed(digits)}
       </td>
       <td className="py-2.5 pr-4 text-right font-mono-data text-profit">
         {t.signal.target.toFixed(digits)}
@@ -600,12 +622,14 @@ function LedgerRow({ t }: { t: BacktestTrade }) {
       <td className="py-2.5 pr-4 text-right">
         {icon}{" "}
         <span className="ml-1 text-[10px] uppercase tracking-wider text-muted-foreground">
-          {t.status.toLowerCase()}
+          {label}
         </span>
       </td>
       <td
-        className={`py-2.5 pr-4 text-right font-mono-data font-semibold ${t.rMultiple > 0 ? "text-profit" : t.rMultiple < 0 ? "text-loss" : "text-muted-foreground"}`}
+        className={`py-2.5 pr-4 text-right font-mono-data ${isOpen ? "text-muted-foreground" : "font-semibold"} ${!isOpen && t.rMultiple > 0 ? "text-profit" : !isOpen && t.rMultiple < 0 ? "text-loss" : ""}`}
+        title={isOpen ? "Still running: R at the latest close, not final" : undefined}
       >
+        {isOpen && "now "}
         {t.rMultiple >= 0 ? "+" : ""}
         {t.rMultiple.toFixed(2)}R
       </td>
@@ -656,27 +680,14 @@ function Legend({ color, label }: { color: string; label: string }) {
   );
 }
 
-function bestEquity(
-  perSymbol: SymbolReport[],
-): { time: number; equity: number }[] | undefined {
-  let best: SymbolReport | undefined;
-  for (const r of perSymbol) {
-    if (!r?.result) continue;
-    if (!best || r.result.trades > (best.result?.trades ?? 0)) best = r;
-  }
-  return best?.result?.equity;
-}
-
-function bestReturn(perSymbol: SymbolReport[]): number | undefined {
-  let bestReturn = -Infinity;
-  let have = false;
-  for (const r of perSymbol) {
-    if (!r?.result) continue;
-    have = true;
-    if (r.result.totalReturnPct > bestReturn)
-      bestReturn = r.result.totalReturnPct;
-  }
-  return have ? bestReturn : undefined;
+/** "Dec 1, 16:30" in local time (unix seconds in). */
+function fmtDateTime(sec: number) {
+  return new Date(sec * 1000).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 // referencing StrategySummary to keep TS happy on the import surface

@@ -4,23 +4,28 @@ Runs as an asyncio task started in the FastAPI lifespan. Every 60 seconds
 it:
 
 1. Fetches fresh klines for each monitored symbol.
-2. Runs the strategy engine (``analyze``) to find signals.
-3. Opens NEW trades for signals not already tracked in the store.
-4. Checks every OPEN trade against the latest candle — if the high/low
-   touched the TP or SL level, the trade is closed (TARGET or STOP).
+2. Runs the strategy engine (``analyze``) on CLOSED candles only, so a
+   cross that appears mid-candle and vanishes by the close never becomes
+   a trade ("phantom" trade).
+3. Opens NEW trades only for LIVE signals (candle closed within
+   ``LIVE_WINDOW_CANDLES``) that aren't already tracked — no backfilling of
+   older signals, so the record is genuine forward paper trading.
+4. Checks every OPEN trade against the candles since entry, including the
+   forming one — a real touch of TP or SL during the current hour counts.
 5. Timeouts: trades older than ``max_trade_bars`` candles without a
    resolution are closed at the current close price as TIMEOUT.
 
 This is what makes the bot a *paper-trading bot* rather than a one-shot
 backtest: it maintains persistent state, opens/closes trades in real
 time as the market moves, and accumulates a permanent trade history in
-the SQLite store.
+the PostgreSQL ``trades`` table.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import List
 
 from . import indicators as ind
@@ -35,9 +40,38 @@ DEFAULT_INTERVAL = "1h"
 POLL_SECONDS = 60  # how often the manager checks the market
 KLINES_LIMIT = 600  # how many candles to fetch per poll
 MAX_TRADE_BARS = 60  # timeout after this many candles without TP/SL hit
+# Live trading only: a signal becomes a trade only if its candle closed at
+# most this many candles ago. The bot runs every 60 s, so it normally enters
+# within a minute of the close; the 2nd candle tolerates a short restart.
+# Older signals (from before the bot was running) are NOT backfilled — they
+# belong to the backtest (Analytics page), not the forward paper record.
+LIVE_WINDOW_CANDLES = 2
+
+
+def is_live_signal(sig: dict, now: float | None = None, interval: str = DEFAULT_INTERVAL) -> bool:
+    """True if the signal's entry (its candle's close) is recent enough to
+    be traded live rather than backfilled with hindsight."""
+    now = time.time() if now is None else now
+    step = strat.INTERVAL_SECONDS.get(interval, 3600)
+    entry = sig.get("closeTime") or (sig["time"] + step)
+    return 0 <= now - entry <= LIVE_WINDOW_CANDLES * step
 
 _manager_task: asyncio.Task | None = None
 _running = False
+
+# Heartbeat for the Settings page ("Paper bot" card, /api/bot/status).
+STATUS: dict = {
+    "startedAt": None,     # when the manager started (unix s)
+    "lastCheckAt": None,   # when the last full market check finished
+    "lastCheckOk": None,   # True if every symbol was checked without error
+    "lastError": None,     # most recent error message, if any
+    "lastErrorAt": None,
+}
+
+
+def _note_error(msg: str) -> None:
+    STATUS["lastError"] = msg
+    STATUS["lastErrorAt"] = time.time()
 
 
 async def _fetch_klines(symbol: str, interval: str, limit: int) -> list[dict]:
@@ -54,6 +88,7 @@ async def _tick():
     from .binance import binance
 
     params = strat.DEFAULT_PARAMS
+    ok = 0
 
     for symbol in DEFAULT_SYMBOLS:
         try:
@@ -62,13 +97,16 @@ async def _tick():
             logger.debug("trade_manager: got %d klines for %s", len(klines), symbol)
             if len(klines) < 50:
                 logger.warning("trade_manager: insufficient klines for %s: %d", symbol, len(klines))
+                _note_error(f"{symbol}: only {len(klines)} candles received")
                 continue
 
-            # 1. Find signals → open new trades
-            signals = strat.analyze(klines, symbol, params)
+            # 1. Find signals on closed candles only → open new trades
+            signals = strat.analyze(strat.closed_klines(klines), symbol, params)
             logger.debug("trade_manager: %s signals found for %s", len(signals), symbol)
             for sig in signals[-5:]:
-                store.open_trade(sig, DEFAULT_INTERVAL)
+                if is_live_signal(sig):
+                    if store.open_trade(sig, DEFAULT_INTERVAL):
+                        logger.info("OPENED %s %s @ %s", symbol, sig["direction"], sig["entry"])
 
             # 2. Check open trades for this symbol against latest candle
             latest = klines[-1]
@@ -76,11 +114,16 @@ async def _tick():
             logger.debug("trade_manager: %d open trades for %s", len(open_trades), symbol)
             for trade in open_trades:
                 _check_trade_against_candles(trade, klines)
+            ok += 1
 
         except Exception as exc:
             logger.warning(
                 "trade_manager tick failed for %s: %s: %r", symbol, type(exc).__name__, exc
             )
+            _note_error(f"{symbol}: {type(exc).__name__}: {exc}")
+
+    STATUS["lastCheckAt"] = time.time()
+    STATUS["lastCheckOk"] = ok == len(DEFAULT_SYMBOLS)
 
 
 def _check_trade_against_candles(trade: store.Trade, klines: list[dict]):
@@ -151,6 +194,7 @@ async def _run():
             await _tick()
         except Exception as exc:
             logger.error("trade_manager cycle error: %s", exc)
+            _note_error(f"cycle error: {exc}")
         await asyncio.sleep(POLL_SECONDS)
 
 
@@ -159,6 +203,7 @@ def start_trade_manager():
     global _manager_task, _running
     store.init_db()
     _running = True
+    STATUS["startedAt"] = time.time()
     _manager_task = asyncio.create_task(_run())
 
 

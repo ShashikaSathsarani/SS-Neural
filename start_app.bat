@@ -56,15 +56,26 @@ set "BACKEND_PY=%VENV_PY%"
 
 rem ---------------------------------------------------------------------------
 rem 2. Pick the Python for the ML predictor (it needs TensorFlow)
-rem    Uses your venv if TensorFlow is installed in it, otherwise the global
-rem    "python". Override with:  set ML_PYTHON=C:\path\to\python.exe
+rem    a) ML_PYTHON if you set it:  set ML_PYTHON=C:\path\to\python.exe
+rem    b) your venv, if TensorFlow is properly installed in it
+rem    c) the Python your venv was created from (e.g. C:\Python313\python.exe)
+rem    d) "python" on PATH
+rem    TensorFlow is detected by its install record (dist-info), so a
+rem    half-installed tensorflow folder left by a failed pip run doesn't count.
+rem    Plain "python" is only the last resort: in a terminal with a venv
+rem    activated it means that venv, not your global Python.
 rem ---------------------------------------------------------------------------
 if defined ML_PYTHON goto :ml_python_set
-"%VENV_PY%" -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('tensorflow') else 1)" >nul 2>&1
-if errorlevel 1 (set "ML_PYTHON=python") else (set "ML_PYTHON=%VENV_PY%")
+"%VENV_PY%" -c "import importlib.metadata as md,sys; md.version('tensorflow'); sys.exit(0)" >nul 2>&1
+if not errorlevel 1 (set "ML_PYTHON=%VENV_PY%" & goto :ml_python_set)
+set "BASE_PY="
+del "%TEMP%\ssn_basepy.txt" >nul 2>&1
+"%VENV_PY%" -c "import sys,os; open(os.path.join(os.environ['TEMP'],'ssn_basepy.txt'),'w').write(os.path.join(sys.base_prefix,'python.exe'))" >nul 2>&1
+if exist "%TEMP%\ssn_basepy.txt" set /p BASE_PY=<"%TEMP%\ssn_basepy.txt"
+if defined BASE_PY if exist "%BASE_PY%" (set "ML_PYTHON=%BASE_PY%" & goto :ml_python_set)
+set "ML_PYTHON=python"
 :ml_python_set
 echo  ML predictor Python : %ML_PYTHON%
-if /I "%ML_PYTHON%"=="python" echo                        - TensorFlow is not in your venv, so the global Python is used
 echo.
 
 "%ML_PYTHON%" --version >nul 2>&1 || goto :no_python
@@ -80,9 +91,15 @@ call :port_busy 5173 && goto :ports_busy
 rem ---------------------------------------------------------------------------
 rem 3. ML predictor packages (global Python with TensorFlow)
 rem ---------------------------------------------------------------------------
-echo [1/5] Checking ML packages...
-"%ML_PYTHON%" -c "import importlib.util as u,sys; m=[x for x in ('tensorflow','fastapi','uvicorn','sklearn','joblib','requests','pandas','numpy') if u.find_spec(x) is None]; print('       missing: '+' '.join(m) if m else '       OK'); sys.exit(1 if m else 0)"
+echo [1/6] Checking ML packages...
+"%ML_PYTHON%" -c "import importlib.util as u,importlib.metadata as md,sys; d={(p.metadata['Name'] or '').lower() for p in md.distributions()}; m=([] if 'tensorflow' in d else ['tensorflow'])+[x for x in ('fastapi','uvicorn','sklearn','joblib','requests','pandas','numpy') if u.find_spec(x) is None]; print('       missing: '+' '.join(m) if m else '       OK'); sys.exit(1 if m else 0)"
 if not errorlevel 1 goto :ml_pkgs_ok
+rem TensorFlow's deepest file adds ~190 characters to the Python folder path.
+rem Windows refuses paths over 259 characters (unless long paths are enabled),
+rem so don't start an install that is bound to fail half-way.
+"%ML_PYTHON%" -c "import sys,os; sys.exit(3 if len(os.path.abspath(sys.prefix)) + 190 > 259 else 0)" >nul 2>&1
+if errorlevel 3 goto :tf_long_path
+echo       Installing into: %ML_PYTHON%
 choice /C YN /M "       Install the missing ML packages now"
 if errorlevel 2 goto :fail
 "%ML_PYTHON%" -m pip install tensorflow fastapi "uvicorn[standard]" scikit-learn joblib requests pandas numpy || goto :fail
@@ -91,7 +108,7 @@ if errorlevel 2 goto :fail
 rem ---------------------------------------------------------------------------
 rem 4. Trained model
 rem ---------------------------------------------------------------------------
-echo [2/5] Checking trained model...
+echo [2/6] Checking trained model...
 if exist "%ML_DIR%\models\production\lstm_current.keras" goto :model_ok
 echo       No trained model in ML_Model\api\models\production.
 choice /C YN /M "       Train it now with --bootstrap - this can take up to an hour"
@@ -112,8 +129,8 @@ echo       OK
 rem ---------------------------------------------------------------------------
 rem 5. Backend packages (installed into your venv if any are missing)
 rem ---------------------------------------------------------------------------
-echo [3/5] Checking backend packages in your venv...
-"%BACKEND_PY%" -c "import fastapi, uvicorn, httpx, websockets, pandas, numpy" >nul 2>&1
+echo [3/6] Checking backend packages in your venv...
+"%BACKEND_PY%" -c "import fastapi, uvicorn, httpx, websockets, pandas, numpy, psycopg, psycopg_pool, dotenv, jwt, argon2" >nul 2>&1
 if not errorlevel 1 goto :backend_ok
 echo       Installing backend packages...
 "%BACKEND_PY%" -m pip install -e "%BACKEND_DIR%" || goto :fail
@@ -121,11 +138,33 @@ echo       Installing backend packages...
 echo       OK
 
 rem ---------------------------------------------------------------------------
+rem 5b. PostgreSQL connection (the database itself is NOT started here -
+rem     PostgreSQL must already be running; DATABASE_URL comes from backend\.env)
+rem ---------------------------------------------------------------------------
+echo [4/6] Checking login settings and PostgreSQL connection...
+if not exist "%BACKEND_DIR%\.env" goto :no_env
+pushd "%BACKEND_DIR%"
+rem Creates JWT_SECRET in backend\.env if it is missing or too short
+"%BACKEND_PY%" scripts\ensure_jwt_secret.py
+"%BACKEND_PY%" -c "from app.db import open_pool, close_pool; open_pool(); close_pool()" >nul 2>&1
+set "DB_RC=%errorlevel%"
+if not "%DB_RC%"=="0" (popd & goto :no_db)
+rem Exit code 3 = no user accounts yet (warn, don't stop)
+"%BACKEND_PY%" -c "import sys; from app.services import user_store as u; u.init_db(); sys.exit(0 if u.list_users() else 3)" >nul 2>&1
+set "USERS_RC=%errorlevel%"
+popd
+if "%USERS_RC%"=="3" call :no_users_warning
+echo       OK
+
+rem ---------------------------------------------------------------------------
 rem 6. Frontend packages
 rem ---------------------------------------------------------------------------
-echo [4/5] Checking frontend packages...
-if exist "%FRONTEND_DIR%\node_modules" goto :frontend_ok
-echo       Running npm install (first time only)...
+echo [5/6] Checking frontend packages...
+rem Check for Vite itself, not just the folder: a node_modules folder can
+rem exist but be empty (e.g. only a leftover .vite-temp), and then
+rem "npm run dev" fails with "'vite' is not recognized".
+if exist "%FRONTEND_DIR%\node_modules\.bin\vite.cmd" goto :frontend_ok
+echo       Frontend packages missing - running npm install...
 pushd "%FRONTEND_DIR%"
 call npm install
 set "NPM_RC=%errorlevel%"
@@ -137,7 +176,7 @@ echo       OK
 rem ---------------------------------------------------------------------------
 rem 7. Launch the three services, each in its own window
 rem ---------------------------------------------------------------------------
-echo [5/5] Starting services...
+echo [6/6] Starting services...
 set "PROJECT_ROOT=%ML_DIR%"
 
 start "SS Neural - ML Predictor (8001)" /D "%ML_DIR%" cmd /k ""%ML_PYTHON%" -m uvicorn api.predictor:app --port 8001"
@@ -152,7 +191,8 @@ timeout /t 2 /nobreak >nul
 curl -s -o nul http://localhost:5173 && goto :open_browser
 set /a TRIES+=1
 if %TRIES% lss 30 goto :wait_frontend
-echo       Frontend did not answer yet - check the "Frontend" window.
+echo       Frontend did not answer yet - check the "Frontend" window for an error.
+echo       If it says a package is missing, run "npm install" in the frontend folder.
 goto :done
 
 :open_browser
@@ -177,7 +217,7 @@ rem ---------------------------------------------------------------------------
 rem Helpers and error exits
 rem ---------------------------------------------------------------------------
 :try_venv
-rem Sets VENV_PY to <folder>\Scripts\python.exe if it exists and none is set yet.
+rem Sets VENV_PY to the folder's Scripts\python.exe if it exists and none is set yet.
 if defined VENV_PY exit /b 0
 if exist "%~f1\Scripts\python.exe" set "VENV_PY=%~f1\Scripts\python.exe"
 exit /b 0
@@ -193,10 +233,41 @@ echo  [!] Port 8001, 8000 or 5173 is already in use - SS Neural may
 echo      already be running. Run stop_app.bat first, then try again.
 goto :fail
 
+:tf_long_path
+echo.
+echo  [!] TensorFlow is missing for %ML_PYTHON%, and its folder path is too long
+echo      to install TensorFlow there: Windows refuses paths over 260 characters.
+echo      Use a Python in a short path that has TensorFlow, e.g. in this window:
+echo        set ML_PYTHON=C:\Python313\python.exe
+echo      then run start_app.bat again from the same window. Or enable Windows
+echo      long paths (LongPathsEnabled) and install TensorFlow there yourself.
+goto :fail
+
 :no_python
 echo.
 echo  [!] "%ML_PYTHON%" was not found. Install Python 3.11-3.13 and tick
 echo      "Add python.exe to PATH", or set ML_PYTHON to its full path.
+goto :fail
+
+:no_env
+echo.
+echo  [!] backend\.env not found. Copy backend\.env.example to backend\.env
+echo      and set DATABASE_URL to your PostgreSQL user, password and database.
+goto :fail
+
+:no_users_warning
+echo       [!] No user accounts yet. Create the first one, in a terminal:
+echo             cd backend
+echo             "%BACKEND_PY%" scripts\manage_users.py add you@example.com "Your Name"
+echo           or set SIGNUP_CODE in backend\.env to allow sign-up with an invite code.
+exit /b 0
+
+:no_db
+echo.
+echo  [!] Could not connect to PostgreSQL. Check that the PostgreSQL server is
+echo      running and that DATABASE_URL in backend\.env has the right user,
+echo      password and database name. To see the exact error, run in backend:
+echo        "%BACKEND_PY%" -c "from app.db import open_pool; open_pool()"
 goto :fail
 
 :no_node

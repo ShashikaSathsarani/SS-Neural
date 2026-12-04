@@ -18,6 +18,7 @@ scaled by MACD direction coherence, then filtered by ``minConfidence``.
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 from typing import Any, Literal, Sequence
 
@@ -119,6 +120,72 @@ def _compute_confidence(f: FeatureSet, i: int, direction: Direction) -> int:
     return max(0, min(100, score))
 
 
+INTERVAL_SECONDS: dict[str, int] = {
+    "1m": 60, "5m": 300, "15m": 900, "30m": 1800,
+    "1h": 3600, "2h": 7200, "4h": 14400, "1d": 86400,
+}
+
+
+def closed_klines(klines: Sequence[Kline], now: float | None = None) -> list[Kline]:
+    """Drop the last candle if it is still forming.
+
+    Binance's kline list ends with the candle that is in progress. Signals
+    computed on it "repaint": an EMA cross can appear mid-hour and vanish
+    before the candle closes. Signals must only use finished candles (the
+    backtest assumes entry at a candle's final close). Candles without a
+    ``closeTime`` (e.g. test fixtures) are treated as closed.
+    """
+    if not klines:
+        return []
+    now = time.time() if now is None else now
+    close_time = klines[-1].get("closeTime")
+    if close_time is not None and close_time >= now:
+        return list(klines[:-1])
+    return list(klines)
+
+
+def signal_status(
+    klines: Sequence[Kline], sig: dict, max_bars: int = 60
+) -> dict:
+    """Where a signal's trade stands now: OPEN, TARGET, STOP or TIMEOUT.
+
+    Walks the candles after the signal candle (including the forming one —
+    a real touch of the target/stop during the current hour counts), using
+    the same rules as ``backtest`` and the paper-trade manager: wick touches,
+    stop first when both are touched in one candle, TIMEOUT after
+    ``max_bars`` candles without a hit.
+    """
+    idx = next((i for i, k in enumerate(klines) if k["time"] == sig["time"]), None)
+    last = klines[-1] if klines else None
+    base = {
+        "status": "OPEN",
+        "exitPrice": None,
+        "exitTime": None,
+        "barsElapsed": 0,
+        "maxBars": max_bars,
+        "lastPrice": float(last["close"]) if last else None,
+    }
+    if idx is None:
+        return base
+    long_ = sig["direction"] == "BUY"
+    end_idx = min(len(klines) - 1, idx + max_bars)
+    for j in range(idx + 1, end_idx + 1):
+        k = klines[j]
+        stop_hit = (k["low"] <= sig["stop"]) if long_ else (k["high"] >= sig["stop"])
+        target_hit = (k["high"] >= sig["target"]) if long_ else (k["low"] <= sig["target"])
+        if stop_hit or target_hit:
+            status = "STOP" if stop_hit else "TARGET"
+            price = sig["stop"] if stop_hit else sig["target"]
+            return {**base, "status": status, "exitPrice": float(price),
+                    "exitTime": float(k["time"]), "barsElapsed": j - idx}
+    bars = len(klines) - 1 - idx
+    if bars >= max_bars:
+        k = klines[idx + max_bars]
+        return {**base, "status": "TIMEOUT", "exitPrice": float(k["close"]),
+                "exitTime": float(k["time"]), "barsElapsed": max_bars}
+    return {**base, "barsElapsed": bars}
+
+
 def analyze(
     klines: Sequence[Kline],
     symbol: str,
@@ -174,9 +241,13 @@ def analyze(
         if confidence < params.min_confidence:
             continue
 
+        close_time = klines[i].get("closeTime")
         signals.append(
             {
                 "time": float(klines[i]["time"]),
+                # When the trade is entered: the signal candle's close
+                # (rounded up from Binance's x:59:59.999). None in fixtures.
+                "closeTime": None if close_time is None else float(math.ceil(close_time)),
                 "symbol": symbol,
                 "direction": direction,
                 "entry": float(entry),
@@ -203,10 +274,14 @@ def backtest(
     Mirrors ``backtest`` in strategy.ts exactly:
       - maxBars=60, startEquity=10000, riskPerTrade=0.02
       - stop/target hit via candle wicks; ambiguous bar => stop first
-      - timeout = exit at close after maxBars; not-resolved trades are recorded
-        with status "TIMEOUT" and are NOT pushed to the equity curve (equity only
-        steps on resolved TARGET/STOP)
+      - TIMEOUT = no TP/SL within maxBars candles: exit at that candle's close.
+        It is a real, closed trade and counts in the equity curve and stats.
+      - OPEN = the data ran out before TP, SL or maxBars (a recent signal that
+        is still running). Its R is marked to the latest close; it is NOT in
+        the equity curve or the closed-trade statistics.
       - position size = (equity * riskPerTrade) / riskPerUnit
+      - equity steps in EXIT-time order (trades can overlap), see
+        :func:`equity_from_trades`.
     """
     opts = opts or {}
     max_bars = opts.get("maxBars", 60)
@@ -215,12 +290,6 @@ def backtest(
 
     trades: list[dict] = []
     first_time = signals[0]["time"] if signals else klines[0]["time"]
-    equity_curve: list[dict] = [{"time": float(first_time), "equity": float(start_equity)}]
-
-    equity = float(start_equity)
-    peak = equity
-    max_dd = 0.0
-    returns: list[float] = []
 
     time_idx: dict[float, int] = {}
     for idx, k in enumerate(klines):
@@ -232,11 +301,13 @@ def backtest(
             continue
 
         end_idx = min(len(klines) - 1, start_idx + max_bars)
-        outcome = "timeout"
-        status: SignalStatus = "TIMEOUT"
+        # Fewer than max_bars candles after the signal: if neither TP nor SL is
+        # hit, the trade is still running (OPEN), not expired.
+        full_window = start_idx + max_bars <= len(klines) - 1
+        outcome = "timeout" if full_window else "open"
+        status: SignalStatus = "TIMEOUT" if full_window else "OPEN"
         exit_price = klines[end_idx]["close"]
         exit_time = klines[end_idx]["time"]
-        resolved = False
 
         for j in range(start_idx + 1, end_idx + 1):
             k = klines[j]
@@ -247,17 +318,14 @@ def backtest(
             if stop_hit and target_hit:
                 outcome, status = "stop", "STOP"
                 exit_price, exit_time = sig["stop"], k["time"]
-                resolved = True
                 break
             if target_hit:
                 outcome, status = "target", "TARGET"
                 exit_price, exit_time = sig["target"], k["time"]
-                resolved = True
                 break
             if stop_hit:
                 outcome, status = "stop", "STOP"
                 exit_price, exit_time = sig["stop"], k["time"]
-                resolved = True
                 break
             exit_price, exit_time = k["close"], k["time"]
 
@@ -265,16 +333,6 @@ def backtest(
         pnl = (exit_price - sig["entry"]) if sig["direction"] == "BUY" else (sig["entry"] - exit_price)
         r_multiple = 0.0 if risk_per_unit == 0 else pnl / risk_per_unit
         pnl_pct = 0.0 if sig["entry"] == 0 else (pnl / sig["entry"]) * 100.0
-
-        if resolved:
-            position = 0.0 if risk_per_unit == 0 else (equity * risk_per_trade) / risk_per_unit
-            trade_pnl = position * pnl
-            equity += trade_pnl
-            returns.append(0.0 if risk_per_unit == 0 else pnl / risk_per_unit)
-            peak = max(peak, equity)
-            if peak > 0:
-                max_dd = max(max_dd, (peak - equity) / peak)
-            equity_curve.append({"time": float(exit_time), "equity": float(equity)})
 
         trades.append(
             {
@@ -288,27 +346,69 @@ def backtest(
             }
         )
 
-    wins = sum(1 for t in trades if t["outcome"] == "target")
-    losses = sum(1 for t in trades if t["outcome"] == "stop")
-    decided = wins + losses
-    win_rate = 0.0 if decided == 0 else (wins / decided) * 100.0
-    total_return_pct = 0.0 if start_equity == 0 else ((equity - start_equity) / start_equity) * 100.0
+    wins = sum(1 for t in trades if t["status"] == "TARGET")
+    losses = sum(1 for t in trades if t["status"] == "STOP")
+    closed = [t for t in trades if t["status"] != "OPEN"]
+    # Win = a closed trade that made money (TP, or an expired trade above entry).
+    win_rate = 0.0 if not closed else sum(1 for t in closed if t["rMultiple"] > 0) / len(closed) * 100.0
 
-    n_ret = len(returns) or 1
-    mean = sum(returns) / n_ret
-    variance = sum((r - mean) ** 2 for r in returns) / n_ret
-    std = math.sqrt(variance) or 1e-9
-    sharpe = (mean / std) * math.sqrt(len(returns) or 1)
-
+    eq = equity_from_trades(trades, start_equity, risk_per_trade, first_time)
     return {
         "trades": trades,
         "wins": wins,
         "losses": losses,
         "winRate": win_rate,
+        "totalReturnPct": eq["totalReturnPct"],
+        "sharpe": eq["sharpe"],
+        "maxDrawdownPct": eq["maxDrawdownPct"],
+        "equity": eq["equity"],
+    }
+
+
+def equity_from_trades(
+    trades: Sequence[dict],
+    start_equity: float = 10000,
+    risk_per_trade: float = 0.02,
+    start_time: float | None = None,
+) -> dict:
+    """Equity curve from closed trades (TARGET / STOP / TIMEOUT), in exit order.
+
+    Each trade risks ``risk_per_trade`` of the equity at the moment it closes,
+    so its P&L is ``equity * risk_per_trade * R``. OPEN trades are skipped.
+    Works for one symbol or for several symbols' trades combined.
+    """
+    closed = sorted(
+        (t for t in trades if t["status"] != "OPEN"), key=lambda t: t["exitTime"]
+    )
+    if start_time is None:
+        times = [t["signal"]["time"] for t in trades]
+        start_time = min(times) if times else 0.0
+    equity = float(start_equity)
+    peak = equity
+    max_dd = 0.0
+    returns: list[float] = []
+    curve: list[dict] = [{"time": float(start_time), "equity": equity}]
+    for t in closed:
+        r = float(t["rMultiple"])
+        equity += equity * risk_per_trade * r
+        returns.append(r)
+        peak = max(peak, equity)
+        if peak > 0:
+            max_dd = max(max_dd, (peak - equity) / peak)
+        curve.append({"time": float(t["exitTime"]), "equity": float(equity)})
+
+    total_return_pct = 0.0 if start_equity == 0 else ((equity - start_equity) / start_equity) * 100.0
+    n_ret = len(returns) or 1
+    mean = sum(returns) / n_ret
+    variance = sum((x - mean) ** 2 for x in returns) / n_ret
+    std = math.sqrt(variance) or 1e-9
+    sharpe = (mean / std) * math.sqrt(len(returns) or 1)
+    return {
+        "equity": curve,
         "totalReturnPct": total_return_pct,
-        "sharpe": sharpe,
         "maxDrawdownPct": max_dd * 100.0,
-        "equity": equity_curve,
+        "sharpe": sharpe,
+        "closedTrades": len(closed),
     }
 
 
@@ -382,51 +482,46 @@ def summarize(result: dict | Any) -> dict:
     trades = result["trades"] if isinstance(result, dict) else result.trades
 
     open_ = sum(1 for t in trades if t["status"] == "OPEN")
-    closed = [t for t in trades if t["status"] != "OPEN"]
-    wins = sum(1 for t in trades if t["status"] == "TARGET")
-    losses = sum(1 for t in trades if t["status"] == "STOP")
-    timeouts = sum(1 for t in trades if t["status"] == "TIMEOUT")
-    decided = wins + losses
-    win_rate = 0.0 if decided == 0 else (wins / decided) * 100.0
-    win_rate_all = 0.0 if len(closed) == 0 else (wins / len(closed)) * 100.0
+    # Statistics use CLOSED trades only (TP, SL and expired). Open trades have
+    # no final result yet. A "win" is a closed trade with R > 0.
+    closed = sorted(
+        (t for t in trades if t["status"] != "OPEN"), key=lambda t: t["exitTime"]
+    )
+    wins = sum(1 for t in trades if t["status"] == "TARGET")  # TP hits
+    losses = sum(1 for t in trades if t["status"] == "STOP")  # SL hits
+    timeouts = sum(1 for t in trades if t["status"] == "TIMEOUT")  # expired
+    positive = [t for t in closed if t["rMultiple"] > 0]
+    negative = [t for t in closed if t["rMultiple"] < 0]
+    win_rate = 0.0 if not closed else (len(positive) / len(closed)) * 100.0
+    win_rate_all = 0.0 if not closed else (wins / len(closed)) * 100.0  # TP hit rate
 
-    gross_win = sum(t["rMultiple"] for t in trades if t["rMultiple"] > 0)
-    gross_loss = abs(sum(t["rMultiple"] for t in trades if t["rMultiple"] < 0))
+    gross_win = sum(t["rMultiple"] for t in positive)
+    gross_loss = abs(sum(t["rMultiple"] for t in negative))
     if gross_loss == 0:
         profit_factor = float("inf") if gross_win > 0 else 0.0
     else:
         profit_factor = gross_win / gross_loss
 
-    decided_rs = [t["rMultiple"] for t in trades if t["status"] == "TARGET"] + [
-        t["rMultiple"] for t in trades if t["status"] == "STOP"
-    ]
-    expectancy_r = 0.0 if len(decided_rs) == 0 else sum(decided_rs) / len(decided_rs)
-    avg_win_r = (
-        0.0
-        if wins == 0
-        else sum(t["rMultiple"] for t in trades if t["status"] == "TARGET") / wins
-    )
-    avg_loss_r = (
-        0.0
-        if losses == 0
-        else sum(t["rMultiple"] for t in trades if t["status"] == "STOP") / losses
-    )
-    avg_trade_r = 0.0 if len(closed) == 0 else sum(t["rMultiple"] for t in closed) / len(closed)
+    closed_rs = [t["rMultiple"] for t in closed]
+    expectancy_r = 0.0 if not closed_rs else sum(closed_rs) / len(closed_rs)
+    avg_win_r = 0.0 if not positive else sum(t["rMultiple"] for t in positive) / len(positive)
+    avg_loss_r = 0.0 if not negative else sum(t["rMultiple"] for t in negative) / len(negative)
+    avg_trade_r = expectancy_r
 
-    all_r = [t["rMultiple"] for t in trades]
-    best_trade_r = max(all_r) if all_r else 0.0
-    worst_trade_r = min(all_r) if all_r else 0.0
+    best_trade_r = max(closed_rs) if closed_rs else 0.0
+    worst_trade_r = min(closed_rs) if closed_rs else 0.0
 
+    # Streaks in the order trades closed; a 0R trade breaks both streaks.
     max_win_streak = 0
     max_loss_streak = 0
     cur_win = 0
     cur_loss = 0
-    for t in trades:
-        if t["status"] == "TARGET":
+    for t in closed:
+        if t["rMultiple"] > 0:
             cur_win += 1
             cur_loss = 0
             max_win_streak = max(max_win_streak, cur_win)
-        elif t["status"] == "STOP":
+        elif t["rMultiple"] < 0:
             cur_loss += 1
             cur_win = 0
             max_loss_streak = max(max_loss_streak, cur_loss)
@@ -437,7 +532,7 @@ def summarize(result: dict | Any) -> dict:
     outcome_counts = {"OPEN": open_, "TARGET": wins, "STOP": losses, "TIMEOUT": timeouts}
 
     r_map: dict[str, int] = {}
-    for t in trades:
+    for t in closed:
         key = _r_bucket(t["rMultiple"])
         r_map[key] = r_map.get(key, 0) + 1
     r_buckets = [{"bucket": b, "count": r_map.get(b, 0)} for b in _R_BUCKET_ORDER]
@@ -445,13 +540,9 @@ def summarize(result: dict | Any) -> dict:
     confidence_bands = []
     for band, bmin, bmax in CONFIDENCE_BANDS:
         in_band = [
-            t
-            for t in trades
-            if bmin <= t["signal"]["confidence"] < bmax
-            and t["status"] != "OPEN"
-            and t["status"] != "TIMEOUT"
+            t for t in closed if bmin <= t["signal"]["confidence"] < bmax
         ]
-        w = sum(1 for t in in_band if t["status"] == "TARGET")
+        w = sum(1 for t in in_band if t["rMultiple"] > 0)
         d = len(in_band)
         confidence_bands.append(
             {
@@ -470,17 +561,21 @@ def summarize(result: dict | Any) -> dict:
     per_symbol = []
     for symbol in symbols:
         sub = [t for t in trades if t["signal"]["symbol"] == symbol]
-        sw = sum(1 for t in sub if t["status"] == "TARGET")
-        sl = sum(1 for t in sub if t["status"] == "STOP")
-        d = sw + sl
-        total_r = sum(t["rMultiple"] for t in sub)
+        sub_closed = [t for t in sub if t["status"] != "OPEN"]
+        sw = sum(1 for t in sub_closed if t["rMultiple"] > 0)
+        total_r = sum(t["rMultiple"] for t in sub_closed)
         per_symbol.append(
             {
                 "symbol": symbol,
                 "trades": len(sub),
-                "winRate": 0.0 if d == 0 else (sw / d) * 100.0,
+                "closed": len(sub_closed),
+                "open": len(sub) - len(sub_closed),
+                "tp": sum(1 for t in sub if t["status"] == "TARGET"),
+                "sl": sum(1 for t in sub if t["status"] == "STOP"),
+                "expired": sum(1 for t in sub if t["status"] == "TIMEOUT"),
+                "winRate": 0.0 if not sub_closed else (sw / len(sub_closed)) * 100.0,
                 "totalR": total_r,
-                "avgR": 0.0 if len(sub) == 0 else total_r / len(sub),
+                "avgR": 0.0 if not sub_closed else total_r / len(sub_closed),
             }
         )
 

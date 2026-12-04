@@ -1,0 +1,9 @@
+# Mounted at run time instead of baked into the image
+models/
+data/
+logs/
+results/
+__pycache__/
+*.py[cod]
+.venv/
+venv/

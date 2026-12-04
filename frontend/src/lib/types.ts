@@ -24,7 +24,9 @@ export interface Kline {
 export type Direction = "BUY" | "SELL" | "FLAT";
 
 export interface Signal {
-  time: number;
+  time: number; // open time of the signal candle (unix seconds)
+  closeTime?: number | null; // when the trade is entered: that candle's close
+  status?: LatestSignalStatus; // outcome so far (only on /api/signals "recent")
   symbol: string;
   direction: Direction;
   entry: number;
@@ -35,6 +37,17 @@ export interface Signal {
   rsi: number;
   emaFast: number;
   emaSlow: number;
+}
+
+/** Where the latest signal's trade stands now (backend signal_status).
+ *  `status` uses the same words as SignalStatus. */
+export interface LatestSignalStatus {
+  status: "OPEN" | "TARGET" | "STOP" | "TIMEOUT";
+  exitPrice: number | null;
+  exitTime: number | null;
+  barsElapsed: number;
+  maxBars: number;
+  lastPrice: number | null;
 }
 
 export interface StrategyParams {
@@ -64,11 +77,13 @@ export const DEFAULT_PARAMS: StrategyParams = {
 export type SignalStatus = "OPEN" | "TARGET" | "STOP" | "TIMEOUT";
 
 export interface BacktestTrade {
+  id?: number; // paper-bot trades (/api/trades) only
+  interval?: string; // paper-bot trades only
   signal: Signal;
   status: SignalStatus;
   exitTime: number;
   exitPrice: number;
-  outcome: "target" | "stop" | "timeout";
+  outcome: "target" | "stop" | "timeout" | "open";
   pnlPct: number;
   rMultiple: number;
 }
@@ -96,10 +111,15 @@ export interface ConfidenceBand {
 }
 export interface PerSymbolStat {
   symbol: string;
-  trades: number;
-  winRate: number;
-  totalR: number;
-  avgR: number;
+  trades: number; // all trades, open included
+  closed: number; // TP + SL + expired
+  open: number;
+  tp: number;
+  sl: number;
+  expired: number;
+  winRate: number; // % of CLOSED trades with R > 0
+  totalR: number; // closed trades only
+  avgR: number; // per closed trade
 }
 
 export interface StrategySummary {

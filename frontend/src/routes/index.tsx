@@ -7,7 +7,6 @@ import {
   WelcomeCard,
   PriceCard,
   SignalCard,
-  StrategiesCard,
   OrderBookCard,
   PerformanceSummaryCard,
   TradeOutcomesCard,
@@ -47,22 +46,20 @@ function Dashboard() {
           </div>
 
           {/* Performance summary */}
-          <div className="lg:col-span-12">
+          <div className="md:col-span-6 lg:col-span-12">
             <PerformanceSummaryCard symbol={symbol} />
           </div>
 
-          {/* Signal Engine + Trade Outcomes + Order Book + Strategies — SAME SIZE (3/3/3/3) */}
-          <div className="md:col-span-3 lg:col-span-3">
+          {/* Signal Engine + Trade Outcomes + Order Book — SAME SIZE (4/4/4).
+              Tablet: first two side by side, Order Book on its own row. */}
+          <div className="md:col-span-3 lg:col-span-4">
             <SignalCard symbol={symbol} />
           </div>
-          <div className="md:col-span-3 lg:col-span-3">
+          <div className="md:col-span-3 lg:col-span-4">
             <TradeOutcomesCard symbol={symbol} />
           </div>
-          <div className="md:col-span-3 lg:col-span-3">
+          <div className="md:col-span-6 lg:col-span-4">
             <OrderBookCard symbol={symbol} />
-          </div>
-          <div className="md:col-span-3 lg:col-span-3">
-            <StrategiesCard />
           </div>
         </main>
       </div>

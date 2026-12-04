@@ -8,11 +8,11 @@ import type { MLWindow, MLWindowStats } from "@/lib/types";
  * backend and compared with the next candle once it closes.
  */
 
-const WINDOWS: { key: MLWindow; label: string }[] = [
-  { key: "24h", label: "24h" },
-  { key: "7d", label: "7 days" },
-  { key: "30d", label: "30 days" },
-  { key: "all_time", label: "All time" },
+const WINDOWS: { key: MLWindow; label: string; period: string; maxN: number }[] = [
+  { key: "24h", label: "24h", period: "24-hour", maxN: 24 },
+  { key: "7d", label: "7 days", period: "7-day", maxN: 7 * 24 },
+  { key: "30d", label: "30 days", period: "30-day", maxN: 30 * 24 },
+  { key: "all_time", label: "All time", period: "all-time", maxN: Infinity },
 ];
 
 // Below this many resolved predictions the accuracy is mostly noise.
@@ -20,6 +20,31 @@ const MIN_RELIABLE_N = 500;
 
 const pct = (v: number | null | undefined, digits = 1) =>
   v == null ? "—" : `${(v * 100).toFixed(digits)}%`;
+
+/** Standard error of a proportion p measured on n predictions. */
+const stdErr = (p: number | null | undefined, n: number) =>
+  p == null || n <= 0 ? null : Math.sqrt((p * (1 - p)) / n);
+
+/**
+ * Green/red only when the gap to the baseline is larger than ~2 standard
+ * errors (about 95% confidence); otherwise the difference could be luck.
+ */
+function vsBaseline(acc: number | null, se: number | null, base: number | null) {
+  if (acc == null || se == null || base == null) return null;
+  if (acc - base > 2 * se) return "above" as const;
+  if (base - acc > 2 * se) return "below" as const;
+  return "unclear" as const;
+}
+
+/** Local time range of the PREDICTED candle: [open + 1h, open + 2h]. */
+function predictedCandle(basedOnOpenSec: number) {
+  const from = new Date((basedOnOpenSec + 3600) * 1000);
+  const to = new Date((basedOnOpenSec + 7200) * 1000);
+  const hm = (d: Date) =>
+    d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const day = from.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `${day}, ${hm(from)}–${hm(to)}`;
+}
 
 function Stat({
   label,
@@ -54,17 +79,23 @@ function StatsGrid({ s }: { s: MLWindowStats }) {
       </p>
     );
   }
-  const beats =
-    s.accuracy != null && s.baseline_majority != null
-      ? s.accuracy > s.baseline_majority
-      : null;
+  const verdict = vsBaseline(s.accuracy, s.accuracy_std_error, s.baseline_majority);
+  const sigSe = stdErr(s.signals.accuracy, s.signals.n);
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
       <Stat
         label="Accuracy"
         value={pct(s.accuracy)}
-        sub={`n=${s.n} · ±${pct(s.accuracy_std_error)}`}
-        tone={beats == null ? undefined : beats ? "good" : "bad"}
+        sub={`n=${s.n} · ±${pct(s.accuracy_std_error)}${
+          verdict === "above"
+            ? " · clearly above baseline"
+            : verdict === "below"
+              ? " · clearly below baseline"
+              : verdict === "unclear"
+                ? " · not clearly different from baseline"
+                : ""
+        }`}
+        tone={verdict === "above" ? "good" : verdict === "below" ? "bad" : undefined}
       />
       <Stat
         label="Balanced accuracy"
@@ -79,7 +110,7 @@ function StatsGrid({ s }: { s: MLWindowStats }) {
       <Stat
         label="Signals only"
         value={pct(s.signals.accuracy)}
-        sub={`n=${s.signals.n} · ${pct(s.signals.coverage, 0)} of hours`}
+        sub={`n=${s.signals.n}${sigSe == null ? "" : ` · ±${pct(sigSe)}`} · ${pct(s.signals.coverage, 0)} of hours`}
       />
       <Stat
         label="Brier score"
@@ -160,7 +191,12 @@ function History() {
       <table className="w-full text-xs">
         <thead className="text-muted-foreground">
           <tr className="text-left">
-            <th className="py-1 font-normal">Candle</th>
+            <th
+              className="py-1 font-normal"
+              title="The hourly candle the prediction was about (your local time)"
+            >
+              Predicted candle
+            </th>
             <th className="py-1 font-normal">P(up)</th>
             <th className="py-1 font-normal">Predicted</th>
             <th className="py-1 font-normal">Signal</th>
@@ -172,7 +208,7 @@ function History() {
           {data.map((h) => (
             <tr key={h.candle_time} className="border-t border-border">
               <td className="py-1 font-mono-data">
-                {new Date(h.candle_time_iso).toLocaleString()}
+                {predictedCandle(h.candle_time)}
               </td>
               <td className="py-1 font-mono-data">{pct(h.prob_up)}</td>
               <td
@@ -210,9 +246,10 @@ function History() {
 }
 
 export function MLPerformanceCard() {
-  const [win, setWin] = useState<MLWindow>("7d");
+  const [win, setWin] = useState<MLWindow>("all_time");
   const { data, error } = useMLPerformance();
   const s = data?.windows[win];
+  const winMeta = WINDOWS.find((w) => w.key === win)!;
 
   return (
     <section className="card-surface card-in">
@@ -252,9 +289,21 @@ export function MLPerformanceCard() {
           {s.n > 0 && s.n < MIN_RELIABLE_N && (
             <div className="mb-3 flex items-start gap-2 rounded-xl bg-gold/10 p-2 text-[11px] text-gold-light">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Only {s.n} predictions so far — results this small swing by
-              several points. Around {MIN_RELIABLE_N}+ (≈3 weeks of running) is
-              needed before comparing with the research figure.
+              {winMeta.maxN < MIN_RELIABLE_N ? (
+                <span>
+                  A {winMeta.period} period holds at most {winMeta.maxN}{" "}
+                  predictions, too few to judge accuracy: results this small
+                  swing by several points. Use it to see recent behaviour; use{" "}
+                  <b>30 days</b> or <b>All time</b> to judge the model.
+                </span>
+              ) : (
+                <span>
+                  Only {s.n} predictions so far: results this small swing by
+                  several points. About {MIN_RELIABLE_N} (≈3 weeks of hourly
+                  predictions) are needed before comparing with the research
+                  figure.
+                </span>
+              )}
             </div>
           )}
           <StatsGrid s={s} />

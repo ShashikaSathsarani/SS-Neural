@@ -1,0 +1,8 @@
+# Files used inside Linux containers must keep Unix line endings even when
+# committed from Windows (a CRLF shell script fails with "not found").
+*.sh            text eol=lf
+Caddyfile       text eol=lf
+Dockerfile      text eol=lf
+.dockerignore   text eol=lf
+docker-compose.yml text eol=lf
+requirements.txt   text eol=lf
