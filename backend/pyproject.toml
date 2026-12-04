@@ -4,9 +4,9 @@ version = "0.1.0"
 description = "SS Neural — Python backend: strategy engine, Binance data, analytics, real-time relay."
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.139.0",
+  "fastapi=0.139.0",
   "starlette==1.3.1",
-  "uvicorn[standard]>=0.50.2",
+  "uvicorn[standard]=0.50.2",
   "httpx>=0.27",
   "websockets>=12.0",
   "pydantic>=2.7",
